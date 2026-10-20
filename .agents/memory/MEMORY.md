@@ -1,0 +1,1 @@
+- [Fiefdom: limites de escopo](fiefdom-scope.md) — importar o jogo original; não recriar, publicar nem ativar serviços pagos sem aprovação.

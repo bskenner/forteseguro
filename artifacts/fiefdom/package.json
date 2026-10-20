@@ -1,0 +1,20 @@
+{
+  "name": "@workspace/fiefdom",
+  "version": "1.76.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "node scripts/build.mjs && node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/three": "0.169.0",
+    "three": "0.169.0",
+    "typescript": "~5.9.3",
+    "vite": "catalog:"
+  }
+}

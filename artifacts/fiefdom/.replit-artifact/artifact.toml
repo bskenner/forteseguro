@@ -1,0 +1,26 @@
+kind = "web"
+previewPath = "/fiefdom/"
+title = "Fiefdom — jogo original"
+description = "Importação fiel do Fiefdom original de halvar20000, preservando código, recursos, créditos e licença AGPL-3.0-only. Não publicado."
+version = "1.0.0"
+id = "artifacts/fiefdom"
+router = "path"
+
+[[services]]
+name = "web"
+paths = ["/", "/fiefdom/", "/fiefdom/ws"]
+localPort = 25539
+
+[services.development]
+run = "pnpm --filter @workspace/fiefdom run dev"
+
+[services.production]
+build = ["pnpm", "--filter", "@workspace/fiefdom", "run", "build"]
+run = ["node", "artifacts/fiefdom/scripts/serve.mjs"]
+
+[services.production.health.startup]
+path = "/fiefdom/api/auth/me"
+
+[services.env]
+PORT = "25539"
+BASE_PATH = "/fiefdom/"
