@@ -36,6 +36,7 @@ import type { MapDef } from '../game/maps';
 import type { Difficulty } from '../game/lord';
 import { bannerOf } from '../game/banners';
 import { lordName, seededRng, hashString } from '../game/names';
+import { clearMatchResume } from './resume';
 
 /**
  * Teams for the AI lords, well clear of the 1..8 a human can pick.
@@ -279,7 +280,10 @@ export class MatchRuntime {
   }
   declareDead(g: number): void { this.send({ k: 'dead', g }); }
   say(text: string): void { this.net.send({ t: 'chat', text }); }
-  report(win: boolean): void { this.net.send({ t: 'over', win }); }
+  report(win: boolean): void {
+    clearMatchResume(this.id);
+    this.net.send({ t: 'over', win });
+  }
 
   private send(m: SimMessage): void {
     this.net.send({ t: 'sim', ...m } as never);

@@ -37,6 +37,23 @@ para executar o jogo. Blender só é necessário para regenerar a arte.
 O navegador desktop precisa de WebGL2 (requisito do renderer Three.js utilizado).
 Compatibilidade real com Safari/Chrome e desempenho no Mac ainda precisam ser medidos.
 
+### Carregamento de sprites
+
+O build local usa `sharp` somente como ferramenta de compilação para preparar um
+atlas PNG sem perdas a partir dos sprites originais. A posição, o tamanho e os
+identificadores de cada frame seguem o empacotamento original; as regras do jogo
+não mudam. Os PNGs e metadados originais continuam disponíveis.
+
+O navegador baixa as páginas prontas em vez de buscar e decodificar os 6.728
+sprites individualmente. Os nomes incluem a identidade dos assets e permitem
+cache de longa duração. A preparação inicial aumenta o tempo de build; builds
+seguintes reutilizam o atlas enquanto as fontes não mudarem. Os arquivos gerados
+ficam no cache descartável ignorado pelo Git e são copiados para `dist/public`.
+`?spriteFiles=1` mantém o carregador original para diagnóstico, e `?atlasH=4096`
+continua exercitando o empacotamento em páginas no navegador.
+
+Teste do empacotador: `node --test artifacts/fiefdom/scripts/sprite-bundle.test.mjs`.
+
 Os cerca de 103 MiB de arte original ficam em um **cache de build descartável**,
 `generated-artifacts/fiefdom/public`, ignorado pelo Git e pelo upload de publicação.
 O build recupera esse cache do GitHub público na revisão fixa quando ausente e
@@ -106,22 +123,28 @@ e protocolo e não substituem gameplay.
 
 ## Dados e publicação
 
-Durante desenvolvimento, contas e saves usam `artifacts/fiefdom/data/`, ignorado
-pelo Git e pela publicação. O perfil de saves de quem não está logado é
-**compartilhado**, por desenho do original. Não guardar dados importantes ali.
-Não há serviço de email, pagamento ou cobrança ativado por esta integração.
+Contas e saves usam PostgreSQL gerenciado pelo Replit. Os hashes scrypt e IDs
+existentes são preservados; a chave dos cookies assinados vem do segredo
+`SESSION_SECRET`. A mudança da chave invalida sessões antigas, então jogadores
+precisarão entrar novamente uma vez, sem perder contas ou saves.
 
-**Não publicar ainda.** O servidor depende de memória para partidas e de arquivos
-locais para contas, chaves de sessão e saves. O filesystem de uma publicação não
-é uma garantia de persistência; republicar pode apagar esses dados.
-Uma configuração futura exige aprovar armazenamento durável e o tipo de
-hospedagem para um processo Node contínuo/WebSocket (por exemplo, Reserved VM,
-com custos a confirmar antes de autorizar).
+Visitantes continuam podendo jogar sem conta. Seus saves são isolados por
+navegador usando um identificador aleatório em cookie assinado, `HttpOnly` e
+`SameSite=Lax`. Limpar o cookie perde o acesso a esse perfil anônimo. O antigo
+perfil anônimo compartilhado é mantido como legado, mas não é entregue a novos
+visitantes. A API conserva as chaves de save e mapa do original.
 
-O manifesto foi configurado para um processo Node, não hospedagem estática,
-mas `scripts/serve.mjs` bloqueia execução em `REPLIT_DEPLOYMENT=1` até essa
-questão ser resolvida. Nada foi publicado e não se afirma que a hospedagem
-de produção foi validada.
+O esquema SQL fica em `game/docker/schema.sql`; a importação dos arquivos locais
+é transacional e cria uma cópia privada e ignorada antes de gravar no banco.
+Consulte `docs/PERSISTENCE.md` para migração, exportação, restauração e hospedagem.
+O Replit mantém backups diários do banco de produção com restauração pontual; a
+retenção depende do plano. Nada foi publicado.
+
+O alvo de implantação do workspace está configurado como VM, necessária porque o
+lobby/WebSocket mantém partidas em memória. Autoscale ou hospedagem estática não
+atendem esse requisito. O esquema de produção será aplicado pelo fluxo Publish do
+Replit, nunca pelo servidor em runtime. A publicação continua sendo uma ação
+manual; confirme o destino e revise os custos exibidos antes de publicar.
 
 Referências consultadas: https://docs.replit.com/features/publishing/overview ,
 https://docs.replit.com/features/publishing/deployment-types e

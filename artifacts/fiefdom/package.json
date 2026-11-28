@@ -8,13 +8,22 @@
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "serve": "node scripts/serve.mjs",
+    "check-construction-sync": "node scripts/check-construction-sync.mjs",
+    "export-data": "node scripts/export-database.mjs",
+    "import-local-data": "node scripts/import-local-data.mjs",
+    "check-persistence": "node scripts/check-persistence.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/three": "0.169.0",
+    "esbuild": "0.28.2",
+    "sharp": "^0.35.5",
     "three": "0.169.0",
     "typescript": "~5.9.3",
     "vite": "catalog:"
+  },
+  "dependencies": {
+    "pg": "^8.23.0"
   }
 }

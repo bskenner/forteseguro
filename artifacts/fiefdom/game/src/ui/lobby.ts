@@ -112,6 +112,7 @@ const CSS = `
 export interface LobbyResult {
   match: MatchView;
   you: number;
+  rejoin: boolean;
 }
 
 const escapeHtml = (s: string) =>
@@ -512,7 +513,7 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
           redraw();
           return;
         case 'err': error = msg.msg; redraw(); return;
-        case 'begin': finish({ match: msg.match, you: msg.you }); return;
+        case 'begin': finish({ match: msg.match, you: msg.you, rejoin: !!msg.rejoin }); return;
       }
     });
 

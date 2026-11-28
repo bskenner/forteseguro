@@ -49,3 +49,4 @@ Thumbs.db
 .local/
 /generated-artifacts/
 /artifacts/fiefdom/data/
+/artifacts/fiefdom/game/tests/.build/

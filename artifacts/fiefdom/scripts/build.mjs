@@ -4,6 +4,7 @@ import { mkdir, access, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { build } from 'vite';
+import { bundleSprites } from './sprite-bundle.mjs';
 
 const dir = fileURLToPath(new URL('../', import.meta.url));
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
@@ -37,6 +38,7 @@ if (!cached) {
   await rm(unpack, { recursive: true, force: true });
   await rm(archive, { force: true });
 }
+await bundleSprites(`${cache}/public/assets/sprites`);
 run('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json', '--noEmit']);
 await build({ configFile: `${dir}vite.config.ts` });
 await cp(`${dir}game/LICENSE`, `${dir}dist/public/LICENSE`);

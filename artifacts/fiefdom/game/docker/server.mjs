@@ -4,9 +4,8 @@
 // a browser. This server does the three things a browser cannot do alone:
 //
 //   1. serve the built files, with the cache headers nginx used to set;
-//   2. keep saved games and custom maps in a mapped /data volume, so they
-//      survive a container update instead of hiding in one browser's
-//      localStorage;
+//   2. keep saved games and custom maps in PostgreSQL, with a browser-scoped
+//      anonymous profile or a private account profile;
 //   3. know who each player is, and put two to four of them in the same match.
 //
 // (3) is the new one. Accounts live in accounts.mjs, the WebSocket protocol in
@@ -18,31 +17,26 @@
 // self-hosted game's server should be something its owner can read in one
 // sitting and trust, and every dependency is a thing that can rot or bite.
 //
-// The storage API is a tiny key/value store. The client already thinks in
-// localStorage keys (`fiefdom.save.0`, `fiefdom.maps`), so mirroring that exact
-// shape means the client change is a one-line swap and the fallback to real
-// localStorage stays trivial when this server is absent.
+// The storage API keeps the original localStorage key/value shape
+// (`fiefdom.save.0`, `fiefdom.maps`) while persisting each owner separately.
 
 import { createServer } from 'node:http';
-import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, normalize, extname } from 'node:path';
-import { createHash } from 'node:crypto';
 import { Accounts } from './accounts.mjs';
+import { DurableStore } from './database.mjs';
 import { Lobby } from './lobby.mjs';
 import { accept } from './ws.mjs';
 
 const PORT = Number(process.env.PORT || 80);
 const STATIC_DIR = process.env.STATIC_DIR || '/app/dist';
-const DATA_DIR = process.env.DATA_DIR || '/data';
 // Replit integration: retain the original server and protocol under one prefix.
 const BASE_PATH = (process.env.BASE_PATH || '/fiefdom/').replace(/\/?$/, '/');
 function localPath(pathname) {
   if (pathname === BASE_PATH.slice(0, -1)) return '/';
   return pathname.startsWith(BASE_PATH) ? `/${pathname.slice(BASE_PATH.length)}` : null;
 }
-const USERS_DIR = join(DATA_DIR, 'users');
-const LEGACY_FILE = join(DATA_DIR, 'store.json');   // the old single shared store
 /** A save or a map bundle is kilobytes; this ceiling is pure abuse-protection. */
 const MAX_BODY = 16 * 1024 * 1024;
 
@@ -58,9 +52,10 @@ const MAX_BODY = 16 * 1024 * 1024;
 // So the server keeps its own accounts now (accounts.mjs): a username, an email
 // and a password, and a signed cookie that says who you are. Nothing to
 // configure, nothing external to depend on. A visitor who has not signed in is
-// still served the game and still gets the shared `local` save profile, exactly
-// as an unauthenticated visit always did -- they just cannot join a match.
-const accounts = new Accounts(DATA_DIR);
+// still served the game and gets an anonymous profile identified by a signed,
+// HttpOnly cookie; they cannot join a match until they sign in.
+const storage = new DurableStore();
+const accounts = new Accounts(storage);
 const lobby = new Lobby();
 
 const MIME = {
@@ -85,6 +80,11 @@ const GZIP_TYPES = new Set(['.js', '.css', '.json', '.svg', '.html']);
  * update never quietly serves a stale build or a stale game asset.
  */
 function cacheControl(pathname) {
+  // Content-addressed, byte-identical sprite downloads can be reused offline
+  // from the HTTP cache without thousands of revalidation requests.
+  if (/\/sprites\/packed-[a-f0-9]{20}-\d+\.png$/.test(pathname)) {
+    return 'public, max-age=31536000, immutable';
+  }
   if (/^\/assets\/(tiles|sprites)\//.test(pathname)) {
     // Fixed-name game assets: a stale copy renders the WRONG world in silence,
     // so always revalidate however cheap the request.
@@ -101,66 +101,6 @@ function cacheControl(pathname) {
     return 'public, max-age=2592000';
   }
   return 'no-cache';
-}
-
-// --- per-user key/value store, one JSON file each, written atomically -------
-
-/** In-memory mirror of each user's store, so a read never touches the disk. */
-const buckets = new Map();   // userId -> plain object of key -> string
-
-/** A safe, private filename for a user: "local" as-is, an email as its hash. */
-function bucketFile(userId) {
-  const safe = userId === 'local'
-    ? 'local'
-    : createHash('sha256').update(userId).digest('hex');
-  return join(USERS_DIR, `${safe}.json`);
-}
-
-async function loadBucket(userId) {
-  if (buckets.has(userId)) return buckets.get(userId);
-  let obj = {};
-  try {
-    obj = JSON.parse(await readFile(bucketFile(userId), 'utf8'));
-    if (typeof obj !== 'object' || obj === null) obj = {};
-  } catch { obj = {}; }
-  buckets.set(userId, obj);
-  return obj;
-}
-
-let writing = Promise.resolve();
-/** Serialise writes and rename into place, so a crash never leaves half a file. */
-function persist(userId) {
-  const data = buckets.get(userId) ?? {};
-  writing = writing.then(async () => {
-    const file = bucketFile(userId);
-    // The email is kept inside the file so a folder of hashes is still legible.
-    const out = { _user: userId, ...data };
-    await writeFile(`${file}.tmp`, JSON.stringify(out));
-    await rename(`${file}.tmp`, file);
-  }).catch(err => console.error('[store] write failed:', err.message));
-  return writing;
-}
-
-/** The reserved bookkeeping key, never handed back to the client as data. */
-function publicData(userId) {
-  const { _user, ...rest } = buckets.get(userId) ?? {};
-  void _user;
-  return rest;
-}
-
-/** Move the old single shared store into the "local" bucket, once. */
-async function migrateLegacy() {
-  await mkdir(USERS_DIR, { recursive: true }).catch(() => {});
-  try {
-    await stat(bucketFile('local'));
-    return;   // already have a local bucket -- nothing to migrate
-  } catch { /* no local bucket yet */ }
-  try {
-    const old = await readFile(LEGACY_FILE, 'utf8');
-    await writeFile(bucketFile('local'), old);
-    await rename(LEGACY_FILE, `${LEGACY_FILE}.migrated`);
-    console.log('[store] migrated the old shared store into the local profile');
-  } catch { /* no legacy file -- fresh install */ }
 }
 
 // --- identity ---------------------------------------------------------------
@@ -180,7 +120,21 @@ function accountFor(req) {
  */
 function bucketFor(req) {
   const a = accountFor(req);
-  return a ? `u_${a.id}` : 'local';
+  if (a) return { ownerType: 'account', ownerId: a.id, account: a, cookie: null };
+
+  const existing = accounts.verifyAnonymousToken(Accounts.readAnonymousCookie(req));
+  if (existing) {
+    return { ownerType: 'anonymous', ownerId: existing, account: null, cookie: null };
+  }
+
+  const token = accounts.issueAnonymous();
+  const ownerId = accounts.verifyAnonymousToken(token);
+  return {
+    ownerType: 'anonymous',
+    ownerId,
+    account: null,
+    cookie: Accounts.cookieHeader(token, { secure: isSecure(req), anonymous: true }),
+  };
 }
 
 /** Cookies only get the Secure flag where the browser actually used https. */
@@ -196,8 +150,11 @@ function send(res, code, body, headers = {}) {
   res.end(body);
 }
 
-function sendJson(res, code, obj) {
-  send(res, code, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8' });
+function sendJson(res, code, obj, headers = {}) {
+  send(res, code, JSON.stringify(obj), {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...headers,
+  });
 }
 
 function readBody(req) {
@@ -347,15 +304,15 @@ const server = createServer(async (req, res) => {
     // Whole store, for the client to hydrate from on boot. Also tells the client
     // who it is signed in as, so it can show that and offer a log-out.
     if (p === '/api/kv' && req.method === 'GET') {
-      const account = accountFor(req);
-      const user = bucketFor(req);
-      await loadBucket(user);
+      const bucket = bucketFor(req);
+      const data = await storage.getSaves(bucket.ownerType, bucket.ownerId);
+      const headers = bucket.cookie ? { 'Set-Cookie': bucket.cookie } : {};
       sendJson(res, 200, {
-        ok: true, data: publicData(user),
-        user: account ? account.username : 'local',
-        authed: !!account,
-        account: Accounts.publicView(account),
-      });
+        ok: true, data,
+        user: bucket.account ? bucket.account.username : 'local',
+        authed: !!bucket.account,
+        account: Accounts.publicView(bucket.account),
+      }, headers);
       return;
     }
 
@@ -365,22 +322,22 @@ const server = createServer(async (req, res) => {
     if (m) {
       const key = decodeURIComponent(m[1]);
       if (key === '_user') { sendJson(res, 403, { ok: false, error: 'reserved' }); return; }
-      const user = bucketFor(req);
-      const bucket = await loadBucket(user);
+      const bucket = bucketFor(req);
+      const headers = bucket.cookie ? { 'Set-Cookie': bucket.cookie } : {};
       if (req.method === 'PUT') {
-        bucket[key] = await readBody(req);
-        await persist(user);
-        sendJson(res, 200, { ok: true });
+        const value = await readBody(req);
+        await storage.putSave(bucket.ownerType, bucket.ownerId, key, value);
+        sendJson(res, 200, { ok: true }, headers);
         return;
       }
       if (req.method === 'DELETE') {
-        delete bucket[key];
-        await persist(user);
-        sendJson(res, 200, { ok: true });
+        await storage.deleteSave(bucket.ownerType, bucket.ownerId, key);
+        sendJson(res, 200, { ok: true }, headers);
         return;
       }
       if (req.method === 'GET') {
-        sendJson(res, 200, { ok: true, value: bucket[key] ?? null });
+        const value = await storage.getSave(bucket.ownerType, bucket.ownerId, key);
+        sendJson(res, 200, { ok: true, value }, headers);
         return;
       }
       sendJson(res, 405, { ok: false, error: 'method not allowed' });
@@ -421,10 +378,15 @@ server.on('upgrade', (req, socket, head) => {
   if (conn) lobby.attach(conn, account);
 });
 
-await mkdir(DATA_DIR, { recursive: true }).catch(() => {});
-await migrateLegacy();
+await storage.checkReady();
 await accounts.load();
 server.listen(PORT, () => {
-  console.log(`[fiefdom] serving ${STATIC_DIR} on :${PORT}, data in ${DATA_DIR}`);
+  console.log(`[fiefdom] serving ${STATIC_DIR} on :${PORT}, accounts and saves in PostgreSQL`);
   console.log(`[fiefdom] accounts: ${accounts.count} registered; multiplayer on /ws`);
 });
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    server.close(() => { void storage.close(); });
+  });
+}

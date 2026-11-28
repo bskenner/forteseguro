@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Lobby } from '../docker/lobby.mjs';
+
+interface FakeConnection {
+  data: Record<string, unknown>;
+  onMessage: ((msg: Record<string, unknown>) => void) | null;
+  onClose: (() => void) | null;
+  messages: Record<string, unknown>[];
+  send(msg: Record<string, unknown>): void;
+  sendRaw(text: string): void;
+}
+
+function connection() {
+  const conn: FakeConnection = {
+    data: {},
+    onMessage: null,
+    onClose: null,
+    messages: [],
+    send(msg) { this.messages.push(msg); },
+    sendRaw(text) { this.messages.push(JSON.parse(text)); },
+  };
+  return {
+    conn,
+    send: (msg: Record<string, unknown>) => conn.onMessage?.(msg),
+  };
+}
+
+function startedPair(mode: 'versus' | 'coop' = 'versus') {
+  const lobby = new Lobby();
+  const host = connection();
+  const guest = connection();
+  lobby.attach(host.conn, { id: 'host-id', username: 'host' });
+  lobby.attach(guest.conn, { id: 'guest-id', username: 'guest' });
+  host.send({
+    t: 'create', name: 'validation test', map: { name: 'test map', seed: 1 },
+    mode, aiLords: 0, maxPlayers: 2, difficulty: 'normal',
+  });
+  const match = host.conn.messages.find(message => message.t === 'match') as
+    { match: { id: string } };
+  guest.send({ t: 'join', id: match.match.id });
+  guest.send({ t: 'ready', on: true });
+  host.send({ t: 'start', seats: [{ x: 10, z: 10 }, { x: 20, z: 20 }] });
+  host.conn.messages.length = 0;
+  guest.conn.messages.length = 0;
+  return { host, guest };
+}
+
+test('legitimate hostile damage is routed only to the target owner', () => {
+  const { host, guest } = startedPair();
+  host.send({
+    t: 'sim', k: 'hit', g: 1, to: 1, kind: 'u', i: 7, n: 18,
+  });
+  const hits = guest.conn.messages.filter(message => message.t === 'sim');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].from, 0);
+  assert.equal(hits[0].g, 1);
+  assert.equal(hits[0].n, 18);
+});
+
+test('self, misaddressed and oversized hit reports are dropped', () => {
+  const { host, guest } = startedPair();
+  const attacks = [
+    { t: 'sim', k: 'hit', g: 0, to: 0, kind: 'u', i: 7, n: 18 },
+    { t: 'sim', k: 'hit', g: 1, to: 0, kind: 'u', i: 7, n: 18 },
+    { t: 'sim', k: 'hit', g: 1, to: 1, kind: 'u', i: 7, n: 257 },
+    { t: 'sim', k: 'hit', g: 1, to: 1, kind: 'unknown', i: 7, n: 18 },
+  ];
+  for (const attack of attacks) host.send(attack);
+  assert.equal(guest.conn.messages.some(message => message.t === 'sim'), false);
+});
+
+test('friendly-fire hit reports are dropped in co-op matches', () => {
+  const { host, guest } = startedPair('coop');
+  host.send({
+    t: 'sim', k: 'hit', g: 1, to: 1, kind: 'b', i: 3, n: 20,
+  });
+  assert.equal(guest.conn.messages.some(message => message.t === 'sim'), false);
+});

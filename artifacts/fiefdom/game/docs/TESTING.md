@@ -36,3 +36,30 @@ game), so a build that got slow shows up as a number rather than a feeling.
 `window.__game` is the handle both this and any ad-hoc poking use: `state`,
 `army`, `factions`, `build(name, x, z)`, `stepSim(seconds)`, `snapshot()`,
 `profile()`, `lordStatus()`, and more -- see the end of `src/main.ts`.
+
+## `pnpm check-construction-sync` -- two real multiplayer clients
+
+This check starts two isolated headless Chromium sessions, registers temporary
+accounts, joins a private match through its
+invitation URL, and starts the real game. Each client builds a stockpile through
+the game's construction path; the check waits for the opposing game state to
+contain that building from its multiplayer snapshot. It also checks worker
+staffing on both sides, then issues an archer move order and confirms the
+opponent sees the new position. Finally, each side fields three archers in
+overlapping ranged combat. The check verifies that multiple troops on both
+sides take damage and that both clients agree on every troop's owner, health,
+and defeat state, including when troop IDs overlap between owners. The troop
+fixtures use the game's Army API because a new match has no stocked barracks;
+economy-backed recruitment and its UI are explicitly outside this check. The
+generated accounts and their saves are removed even when the check fails. The
+private room is left by both clients and is removed by the server's normal
+empty-room cleanup.
+
+Run it against the Fiefdom preview, with database access available for targeted
+fixture cleanup:
+
+    pnpm --filter @workspace/fiefdom check-construction-sync
+
+Set `FIEFDOM_CHECK_URL` to use another preview base URL, or `CHROMIUM_PATH` when
+Chromium is not on `PATH`. This verifies browser gameplay and construction
+convergence, not production hosting or non-Chromium browsers.

@@ -24,12 +24,37 @@ const EMPTY_GRACE_MS = 60_000;
 /** Chat and names are shown to other players, so they are length-capped here. */
 const MAX_CHAT = 300;
 const MAX_NAME = 40;
+const MAX_HIT_DAMAGE = 256;
 
 let nextMatchId = 1;
 
 /** Trim, cap, and drop the control characters that would corrupt a chat line. */
 function clean(s, max) {
   return String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+}
+
+function sideOwner(match, side) {
+  return side < match.players.length ? side : 0;
+}
+
+function sideTeam(match, side) {
+  const player = match.players.find(p => p.slot === side);
+  return player ? player.team : 100 + side - match.players.length;
+}
+
+function validHit(match, player, msg) {
+  const side = msg.g;
+  if (!Number.isSafeInteger(side)
+      || side < 0
+      || side >= match.players.length + match.aiLords) return false;
+
+  const owner = sideOwner(match, side);
+  if (owner === player.slot || msg.to !== owner) return false;
+  if (sideTeam(match, side) === player.team) return false;
+  if (!['b', 'u', 'w', 'f'].includes(msg.kind)) return false;
+  if (!Number.isSafeInteger(msg.i) || msg.i < 0 || msg.i > 0x7fffffff) return false;
+  if (!Number.isSafeInteger(msg.n) || msg.n < 1 || msg.n > MAX_HIT_DAMAGE) return false;
+  return true;
 }
 
 export class Lobby {
@@ -39,6 +64,8 @@ export class Lobby {
   #invites = new Map();
   /** Connections watching the match list (i.e. sitting on the lobby screen). */
   #watchers = new Set();
+  /** Independent grace-period cleanup timers for each disconnected seat. */
+  #sweepTimers = new Map();
 
   // --- what a client can see -----------------------------------------------
 
@@ -113,7 +140,7 @@ export class Lobby {
       if (m.private && !intentional) {
         this.#note(m, `${p.username} disconnected; waiting for reconnection.`);
         this.#pushMatch(m);
-        this.#sweepLater(m.id);
+        this.#sweepLater(m, p);
         return;
       }
       const wasHost = p.slot === 0;
@@ -137,48 +164,76 @@ export class Lobby {
 
     this.#note(m, `${p.username} left.`);
     this.#pushMatch(m);
-    if ((m.private && m.state === 'lobby') || !m.players.some(x => x.here)) {
-      this.#sweepLater(m.id);
+    if (m.players.includes(p) && !m.players.some(x => x.here)) {
+      this.#sweepLater(m, p);
     }
   }
 
   #deleteMatch(m) {
     this.#matches.delete(m.id);
+    for (const timer of this.#sweepTimers.get(m.id)?.values() ?? []) {
+      clearTimeout(timer);
+    }
+    this.#sweepTimers.delete(m.id);
     if (m.inviteToken) this.#invites.delete(m.inviteToken);
   }
 
-  #sweepLater(id) {
+  #clearSweep(m, p) {
+    const timers = this.#sweepTimers.get(m.id);
+    if (!timers) return;
+    clearTimeout(timers.get(p));
+    timers.delete(p);
+    if (!timers.size) this.#sweepTimers.delete(m.id);
+  }
+
+  #sweepLater(m, p) {
+    this.#clearSweep(m, p);
+    let timers = this.#sweepTimers.get(m.id);
+    if (!timers) this.#sweepTimers.set(m.id, timers = new Map());
     const timer = setTimeout(() => {
-      const m = this.#matches.get(id);
-      if (!m) return;
+      if (timers.get(p) !== timer) return;
+      timers.delete(p);
+      if (!timers.size) this.#sweepTimers.delete(m.id);
+      if (this.#matches.get(m.id) !== m || p.here || !m.players.includes(p)) return;
+
       if (!m.players.some(x => x.here)) {
-        this.#deleteMatch(m);
-        this.#pushLobby();
-        return;
-      }
-      if (m.private && m.state === 'lobby') {
-        const host = m.players.find(p => p.slot === 0);
-        if (!host?.here) {
+        if (m.private && m.state === 'lobby' && p.slot === 0) {
           this.#note(m, 'The host did not reconnect. This private match is closed.');
           this.#deleteMatch(m);
-          for (const p of m.players) {
-            if (!p.here) continue;
-            p.conn.data.matchId = null;
-            this.#watchers.add(p.conn);
-            p.conn.send({ t: 'match', match: null });
+          for (const x of m.players) {
+            if (!x.here) continue;
+            x.conn.data.matchId = null;
+            this.#watchers.add(x.conn);
+            x.conn.send({ t: 'match', match: null });
+          }
+          this.#pushLobby();
+        } else {
+          this.#deleteMatch(m);
+          this.#pushLobby();
+        }
+        return;
+      }
+
+      if (m.private && m.state === 'lobby') {
+        if (p.slot === 0) {
+          this.#note(m, 'The host did not reconnect. This private match is closed.');
+          this.#deleteMatch(m);
+          for (const x of m.players) {
+            if (!x.here) continue;
+            x.conn.data.matchId = null;
+            this.#watchers.add(x.conn);
+            x.conn.send({ t: 'match', match: null });
           }
           this.#pushLobby();
           return;
         }
-        const stale = m.players.filter(p => !p.here);
-        if (stale.length) {
-          m.players = m.players.filter(p => p.here);
-          m.players.forEach((p, i) => { p.slot = i; });
-          this.#note(m, 'A disconnected seat expired and is available again.');
-          this.#pushMatch(m);
-        }
+        m.players = m.players.filter(x => x !== p);
+        m.players.forEach((x, i) => { x.slot = i; });
+        this.#note(m, 'A disconnected seat expired and is available again.');
+        this.#pushMatch(m);
       }
     }, EMPTY_GRACE_MS);
+    timers.set(p, timer);
     timer.unref?.();
   }
 
@@ -277,6 +332,7 @@ export class Lobby {
     // connection -- is a reconnect, not a new chair.
     const seat = m.players.find(p => p.accountId === conn.data.account.id);
     if (seat) {
+      this.#clearSweep(m, seat);
       seat.conn = conn;
       seat.here = true;
       conn.data.matchId = m.id;
@@ -373,7 +429,11 @@ export class Lobby {
    */
   #relay(conn, msg) {
     const [m, p] = this.#mine(conn);
-    if (!m || !p) return;
+    if (!m || !p || m.state !== 'playing') return;
+    // This is protocol validation, not server-side combat simulation: the
+    // original game remains peer-authoritative. Reject malformed, self-owned,
+    // misaddressed, friendly-fire, and implausibly large hit reports here.
+    if (msg.k === 'hit' && !validHit(m, p, msg)) return;
     msg.from = p.slot;
     const text = JSON.stringify(msg);
     // `to` addresses one player: a blow lands on somebody's castle in

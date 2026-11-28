@@ -22,7 +22,7 @@
 /** True once a real backend has answered; until then we are localStorage-only. */
 let serverUp = false;
 
-/** Who the server says we are: an email when signed in via Access, else null. */
+/** The signed-in player's username, or null while using an anonymous profile. */
 let user: string | null = null;
 let authed = false;
 
@@ -94,9 +94,9 @@ export async function hydrate(): Promise<void> {
     for (const [k, v] of Object.entries(body.data)) {
       if (typeof v === 'string') cache.set(k, v);
     }
-    // Only fold a browser's local saves up into a SHARED (local) profile. A
-    // signed-in player gets their own private bucket and must not inherit
-    // whatever happened to be in this browser -- that could be someone else's.
+    // A browser's local saves are copied only into that browser's anonymous
+    // profile. A signed-in player gets their own private bucket and must not
+    // inherit whatever happened to be in this browser -- that could be someone else's.
     if (!authed) migrateUp();
     console.log(`[store] server-backed storage active${user ? ` as ${user}` : ''}`);
   } catch {
@@ -109,12 +109,12 @@ export function isServerBacked(): boolean {
   return serverUp;
 }
 
-/** The signed-in player's email, or null when playing the shared local profile. */
+/** The signed-in player's username, or null while playing anonymously. */
 export function currentUser(): string | null {
   return user;
 }
 
-/** True when a real per-person login (Cloudflare Access) is in force. */
+/** True when a real per-person login is in force. */
 export function isSignedIn(): boolean {
   return authed;
 }

@@ -9,6 +9,7 @@ import * as THREE from 'three';
  * from the manifest is skipped rather than drawn.
  */
 declare const __BUILD_ID__: string;
+declare const __SPRITE_BUNDLE__: boolean;
 const V = (() => {
   if (typeof __BUILD_ID__ === 'string') return `?v=${__BUILD_ID__}`;
   // Reaching here means the bundle was built without vite.config.ts, so asset
@@ -33,13 +34,91 @@ export function meanLinear(px: Uint8Array | Uint8ClampedArray, offset = 0, count
   return [r / count, g / count, b / count];
 }
 
-export function loadImage(url: string): Promise<HTMLImageElement> {
+const IMAGE_RETRY_DELAYS = [300, 900];
+
+type SpriteProgress = (done: number, total: number, detail?: string) => void;
+
+/** Decode a few lossless prebuilt pages rather than thousands of tiny PNGs. */
+async function loadSpriteBundle(
+  base: string, width: number, height: number, contexts: CanvasRenderingContext2D[],
+  total: number, progress?: SpriteProgress,
+) {
+  const response = await fetch(`${base}/packed.json${V}`);
+  if (!response.ok) throw new Error(`sprite bundle manifest: HTTP ${response.status}`);
+  const meta = await response.json() as {
+    version: number; width: number; height: number; count: number; pages: string[];
+  };
+  if (meta.version !== 2 || meta.width !== width || meta.height !== height || meta.count !== total
+      || !Array.isArray(meta.pages) || meta.pages.length !== contexts.length
+      || !meta.pages.every(file => /^packed-[a-f0-9]{20}-\d+\.png$/.test(file))) {
+    throw new Error('sprite atlas does not match metadata; rebuild the game');
+  }
+  for (let p = 0; p < meta.pages.length; p++) {
+    const download = await fetch(`${base}/${meta.pages[p]}`);
+    if (!download.ok || !download.body) throw new Error(`sprite atlas download: HTTP ${download.status}`);
+    const size = Number(download.headers.get('content-length'));
+    const reader = download.body.getReader();
+    const chunks: BlobPart[] = [];
+    let received = 0, reported = -1;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      chunks.push(value as Uint8Array<ArrayBuffer>);
+      const mb = Math.floor(received / 1048576);
+      if (mb !== reported) {
+        reported = mb;
+        const expected = size > 0 ? `/${Math.ceil(size / 1048576)}` : '';
+        progress?.(0, total, `downloading sprites ${mb}${expected} MB…`);
+      }
+    }
+    progress?.(0, total, 'preparing sprite atlas…');
+    const png = new Blob(chunks, { type: 'image/png' });
+    let image: ImageBitmap | HTMLImageElement;
+    if (typeof createImageBitmap === 'function') image = await createImageBitmap(png);
+    else {
+      const url = URL.createObjectURL(png);
+      try { image = await loadImageOnce(url); }
+      finally { URL.revokeObjectURL(url); }
+    }
+    try {
+      if (image.width !== width || image.height !== height) throw new Error('incorrect sprite atlas dimensions');
+      contexts[p].drawImage(image, 0, 0);
+    } finally {
+      if ('close' in image) image.close();
+    }
+    progress?.(Math.round(total * (p + 1) / contexts.length), total);
+  }
+}
+
+function loadImageOnce(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`failed to load ${url}`));
     img.src = url;
   });
+}
+
+/**
+ * Public previews can briefly fail individual asset requests while the sprite
+ * catalogue is downloading. Retry a failed image with a fresh URL so a
+ * transient proxy or cache error does not prevent the whole match from booting.
+ */
+export async function loadImage(url: string): Promise<HTMLImageElement> {
+  for (let attempt = 0; ; attempt++) {
+    const requestUrl = attempt === 0
+      ? url
+      : `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}`;
+    try {
+      return await loadImageOnce(requestUrl);
+    } catch {
+      if (attempt >= IMAGE_RETRY_DELAYS.length) {
+        throw new Error(`failed to load ${url} after ${attempt + 1} attempts`);
+      }
+      await new Promise(resolve => setTimeout(resolve, IMAGE_RETRY_DELAYS[attempt]));
+    }
+  }
 }
 
 interface TileIndex {
@@ -222,30 +301,28 @@ interface PackEntry {
  */
 async function packFrames(
   base: string, entries: PackEntry[], scale: number, padding = 2, maxW = 2048,
-  maxH = 8192,
+  maxH = 8192, onProgress?: SpriteProgress,
 ): Promise<PackedAtlas> {
-  const loaded = await Promise.all(entries.map(async e => ({
-    e, img: await loadImage(`${base}/${e.file}${V}`),
-  })));
-
-  loaded.sort((a, b) => b.e.height - a.e.height);   // shelf pack, tallest first
-
+  // Place from metadata first, then download and draw with a small worker pool.
+  // The full catalogue contains thousands of individual PNGs; starting every
+  // request at once overwhelms some browsers and one transient failure used to
+  // abort the entire atlas.
   // Shelves across the width, and when the next shelf would run past the
   // height a GPU can take, a new PAGE: another layer of the same texture.
   // One page used to be the whole budget, and it was spent.
   let x = padding, y = padding, shelfH = 0, usedW = 0, page = 0;
   const pageH: number[] = [];
-  const placed: { e: PackEntry; img: HTMLImageElement; px: number; py: number; page: number }[] = [];
+  const placed: { e: PackEntry; px: number; py: number; page: number }[] = [];
 
-  for (const item of loaded) {
-    const w = item.e.width + padding;
-    const h = item.e.height + padding;
+  for (const e of [...entries].sort((a, b) => b.height - a.height)) {
+    const w = e.width + padding;
+    const h = e.height + padding;
     if (x + w > maxW) { x = padding; y += shelfH; shelfH = 0; }
     if (y + Math.max(shelfH, h) + padding > maxH && y > padding) {
       pageH[page] = y + shelfH + padding;
       page++; x = padding; y = padding; shelfH = 0;
     }
-    placed.push({ e: item.e, img: item.img, px: x, py: y, page });
+    placed.push({ e, px: x, py: y, page });
     x += w;
     usedW = Math.max(usedW, x);
     shelfH = Math.max(shelfH, h);
@@ -287,9 +364,40 @@ async function packFrames(
     console.log(`[assets] atlas is ${page + 1} pages of ${W}x${H}`);
   }
 
+  const total = placed.length;
+  // The original path remains available for upstream builds and diagnostics.
+  // Replit builds prepare the atlas once, not once per player's browser.
+  const bundled = maxW === 8192 && maxH === 8192
+    && typeof __SPRITE_BUNDLE__ !== 'undefined' && __SPRITE_BUNDLE__
+    && new URLSearchParams(location.search).get('spriteFiles') !== '1';
+  if (bundled) {
+    await loadSpriteBundle(base, W, H, ctxs, total, onProgress);
+  } else {
+    const concurrency = Math.min(12, total);
+    let next = 0, done = 0, stopped = false;
+    const worker = async () => {
+      while (!stopped) {
+        const i = next++;
+        if (i >= total) return;
+        const p = placed[i];
+        try {
+          const img = await loadImage(`${base}/${p.e.file}${V}`);
+          if (stopped) return;
+          ctxs[p.page].drawImage(img, p.px, p.py);
+          done++;
+          if (done === 1 || done % 128 === 0 || done === total) onProgress?.(done, total);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
+      }
+    };
+    onProgress?.(0, total);
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  }
+
   const frames: Record<string, Frame> = {};
   for (const p of placed) {
-    ctxs[p.page].drawImage(p.img, p.px, p.py);
     frames[p.e.key] = {
       x: p.px, y: p.py, w: p.e.width, h: p.e.height,
       ax: p.e.ax, ay: p.e.ay, scale: p.e.scale,
@@ -348,7 +456,9 @@ export interface CombinedAtlas extends PackedAtlas {
  * between two buildings, and building shadows end up occluding people standing
  * in front of them.
  */
-export async function buildCombinedAtlas(base: string): Promise<CombinedAtlas> {
+export async function buildCombinedAtlas(
+  base: string, onProgress?: SpriteProgress,
+): Promise<CombinedAtlas> {
   const [bMeta, uMeta] = await Promise.all([
     fetch(`${base}/buildings.json${V}`).then(r => r.json()) as Promise<SpriteMetaEntry[]>,
     fetch(`${base}/units.json${V}`).then(r => r.json()) as Promise<{
@@ -385,7 +495,9 @@ export async function buildCombinedAtlas(base: string): Promise<CombinedAtlas> {
   // ?atlasH=4096 on the URL forces the catalogue onto several shorter pages,
   // to exercise the paging on hardware that would never otherwise need it.
   const maxH = Number(new URLSearchParams(location.search).get('atlasH')) || 8192;
-  const packed = await packFrames(base, entries, bMeta[0]?.scale ?? 2, 2, 8192, maxH);
+  const packed = await packFrames(
+    base, entries, bMeta[0]?.scale ?? 2, 2, 8192, maxH, onProgress,
+  );
   return {
     ...packed, footprints,
     directions: uMeta.directions, clips: uMeta.clips,

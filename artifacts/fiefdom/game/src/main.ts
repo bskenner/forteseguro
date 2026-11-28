@@ -52,6 +52,7 @@ import { packBuilding, packSoldier, unpackSoldier, buildingName,
 import { TownWork } from './game/town';
 import { multiplayer } from './ui/lobby';
 import { net } from './net/socket';
+import { clearMatchResume, readMatchResume, saveMatchResume } from './net/resume';
 import { accountScreen } from './ui/account';
 import { showMatchChat } from './ui/gamechat';
 import { toggleFullscreen, onFullscreenChange } from './ui/fullscreen';
@@ -199,11 +200,21 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // scenery while the two coexist. Units are sprites either way for now.
   const use3d = flags.get('r3d') !== '0';
 
+  let modelProgress = '';
+  let spriteProgress = '';
+  const showLoadingProgress = () => {
+    loading.textContent = [modelProgress, spriteProgress].filter(Boolean).join(' · ');
+  };
+
   const [tiles, atlas, models, units, ground] = await Promise.all([
     loadTileArray(`${import.meta.env.BASE_URL}assets/tiles`),
-    buildCombinedAtlas(`${import.meta.env.BASE_URL}assets/sprites`),
+    buildCombinedAtlas(`${import.meta.env.BASE_URL}assets/sprites`, (done, total, detail) => {
+      spriteProgress = detail ?? `loading sprites ${done}/${total}…`;
+      showLoadingProgress();
+    }),
     use3d ? ModelLibrary.load(`${import.meta.env.BASE_URL}assets/models`, renderer.capabilities.getMaxAnisotropy(), (done, total) => {
-      loading.textContent = `loading models ${done}/${total}…`;
+      modelProgress = `loading models ${done}/${total}…`;
+      showLoadingProgress();
     }) : Promise.resolve(null),
     use3d ? UnitLibrary.load(`${import.meta.env.BASE_URL}assets/units`) : Promise.resolve(null),
     use3d ? loadGroundArrays(`${import.meta.env.BASE_URL}assets/ground`) : Promise.resolve(null),
@@ -4899,6 +4910,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     prof.mark('input');
     advanceSim(dt * state.speedMult);
     autosave();
+    persistMatchResume();
     netTick(dt);
     matchChat?.tick();
     prof.mark('net');
@@ -5247,7 +5259,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    * separate test-only draw path has twice now let me verify something that
    * the real loop was not actually doing.
    */
-  function drawScene(): void {
+  function drawScene(render = true): void {
     const rot = iso.rotation;
     // Sprite scenery was rendered per rotation and must be re-picked when it
     // changes; meshes turn with the camera for free.
@@ -5553,8 +5565,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       sprites.setShadow(lighting.sun);
       if (unitBatch) { unitBatch.setShadow(lighting.sun); unitBatch.flush(); }
     }
-    renderer.render(scene, iso.camera);
-    hud.update();
+    if (render) {
+      renderer.render(scene, iso.camera);
+      hud.update();
+    }
   }
 
   /**
@@ -5930,6 +5944,19 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    * autosave of a castle still standing with one of it in ashes.
    */
   let nextAutosave = state.elapsed + AUTOSAVE_INTERVAL;
+  let nextMatchResume = state.elapsed;
+  let warnedMatchResumeStorage = false;
+  function persistMatchResume(force = false): void {
+    if (!mp || gameEnded || (!force && state.elapsed < nextMatchResume)) return;
+    nextMatchResume = state.elapsed + 15;
+    if (!saveMatchResume(mp.id, mp.you, snapshot()) && !warnedMatchResumeStorage) {
+      warnedMatchResumeStorage = true;
+      console.warn('[multiplayer] this browser could not store a local recovery snapshot');
+      state.notify('This browser cannot save a recovery copy for this match.', 'warn');
+    }
+  }
+  if (mp) window.addEventListener('pagehide', () => persistMatchResume(true));
+
   function autosave(): void {
     if (mp || gameEnded || state.elapsed < nextAutosave) return;
     nextAutosave = state.elapsed + AUTOSAVE_INTERVAL;
@@ -5986,6 +6013,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
   }
   seatLords();
+  persistMatchResume(true);
 
   // With the keeps final -- placed fresh or restored from a save -- make sure a
   // land route joins every one of them, carving a ford across any dividing river.
@@ -6100,33 +6128,32 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // can tell "nobody is doing anything" from "the line has dropped".
   const matchChat = mp ? showMatchChat(mp) : null;
 
-  // Everything the first frame would otherwise stall on -- a hundred-odd
-  // material textures to upload, the shaders to compile -- is done here,
-  // behind the loading text, in the order the text says.
+  // Prepare the scene without rendering it: a render here would synchronously
+  // compile the shaders before compileAsync ever had a chance to help.
   if (models) {
     loading.textContent = 'warming up the graphics…';
     await new Promise(r => setTimeout(r, 0));   // let the text paint
-    const textures = new Set<THREE.Texture>();
-    for (const m of models.materials.values()) {
-      const sm = m as THREE.MeshStandardMaterial;
-      if (sm.map) textures.add(sm.map);
-      if (sm.normalMap) textures.add(sm.normalMap);
-    }
-    if (ground) { textures.add(ground.colour); textures.add(ground.normal); }
-    let n = 0;
-    for (const t of textures) {
-      renderer.initTexture(t);
-      if (++n % 24 === 0) {
-        loading.textContent = `warming up the graphics… ${Math.round(100 * n / textures.size)}%`;
-        await new Promise(r => setTimeout(r, 0));
-      }
-    }
-    drawScene();                     // places everything, so compile sees it
+    drawScene(false);
     await renderer.compileAsync(scene, iso.camera);
+    // Let the first render upload the textures it actually uses. Eagerly
+    // initTexture-ing the entire model library also queues GPU uploads and
+    // mipmap generation for buildings not on this map. Their original,
+    // already-loaded images remain available for Three's normal on-use upload.
+    // Finish the real first frame (including shadows) behind the veil, too.
+    renderer.render(scene, iso.camera);
+    hud.update();
+  } else {
+    drawScene();
   }
 
   loading.classList.add('done');
-  frame();
+  // The prepared world is already on the canvas. Do not redraw that same
+  // frame throughout the fade: on a software GPU those redundant draws can
+  // hold up the compositor for seconds after preparation has finished.
+  // No animations (e.g. reduced motion) resolves immediately; cancellation
+  // must also start the loop rather than leave the game frozen.
+  await Promise.allSettled(loading.getAnimations().map(a => a.finished));
+  requestAnimationFrame(frame);
 }
 
 /**
@@ -6171,7 +6198,15 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // lands back on the title screen with the loop intact.
       const started = await multiplayer(() => accountScreen());
       if (!started) continue;
-      const { match: view, you } = started;
+      const { match: view, you, rejoin } = started;
+      const resume = rejoin ? readMatchResume(view.id, you) : null;
+      if (rejoin && !resume) {
+        clearMatchResume(view.id);
+        net.send({ t: 'leave' });
+        net.close();
+        window.alert('This browser has no saved copy of your match, so it cannot safely restore your castle. The room was left open for the other player.');
+        continue;
+      }
       const mp = new MatchRuntime(view, you, net);
       // The seats arrive in wire order -- the humans by slot, then the AI
       // lords. `rivalSides` puts the others into the order the game creates
@@ -6183,7 +6218,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         difficulty: view.difficulty,
       };
       loading.textContent = `mustering on ${view.map.name.toLowerCase()}…`;
-      return main(view.map, null, view.difficulty, setup, mp);
+      return main(view.map, resume, view.difficulty, setup, mp);
     }
     // The loading veil sits above the canvas; the editor draws its own world,
     // so it has to come down here and go back up before the game boots.

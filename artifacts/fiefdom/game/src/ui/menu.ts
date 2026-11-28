@@ -5,6 +5,7 @@ import { versionButton, VERSION_CSS } from './whatsnew';
 import { bugReportLink } from './bugreport';
 import { currentUser, isSignedIn, store } from '../game/backend';
 import { logout, multiplayerAvailable } from '../net/session';
+import { resumableMatchId } from '../net/resume';
 import { type Difficulty } from '../game/lord';
 import { lordScreen, type LordSetup } from './lords';
 
@@ -318,7 +319,7 @@ export function showMenu(): Promise<MenuChoice> {
       if (!ok || !document.body.contains(root)) return;
       const mpBtn = document.createElement('button');
       mpBtn.className = 'go alt';
-      mpBtn.textContent = 'MULTIPLAYER →';
+      mpBtn.textContent = resumableMatchId() ? 'RESUME MULTIPLAYER →' : 'MULTIPLAYER →';
       mpBtn.onclick = () => { leave(); resolve({ kind: 'multiplayer' }); };
       acts.appendChild(mpBtn);
     });

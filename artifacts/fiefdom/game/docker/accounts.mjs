@@ -7,18 +7,14 @@
 // to show, and a match needs to know that the player who reconnects is the same
 // one who left. So the server grew accounts of its own.
 //
-// Kept as small as the rest of this server: no database, no npm, one JSON file
-// under /data, and passwords stored only as a scrypt hash. Sessions are
-// STATELESS -- an HMAC-signed cookie -- so there is no session table to grow, to
-// prune, or to lose on a restart.
+// Passwords remain scrypt hashes. Accounts live in PostgreSQL; sessions remain
+// stateless HMAC-signed cookies whose key comes from Replit Secrets.
 //
 // Deliberately NOT here: email verification. The email is an identifier and a
 // way to reach a player, nothing more; there is no SMTP server to depend on and
 // no unverified-account limbo to explain. If verification is ever wanted, every
 // account already carries a `verified` flag for it to set.
 
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -43,46 +39,24 @@ export const MIN_PASSWORD = 8;
  * files that can go half-written.
  */
 export class Accounts {
-  #file;
-  #secretFile;
+  #store;
   #accounts = [];
   #secret = null;
-  #writing = Promise.resolve();
   /** ip -> { n, until }: failed sign-in attempts, so guessing costs something. */
   #attempts = new Map();
 
-  constructor(dataDir) {
-    this.#file = join(dataDir, 'accounts.json');
-    this.#secretFile = join(dataDir, 'session-secret');
+  constructor(store) {
+    this.#store = store;
   }
 
   async load() {
-    await mkdir(join(this.#file, '..'), { recursive: true }).catch(() => {});
-    try {
-      const raw = JSON.parse(await readFile(this.#file, 'utf8'));
-      if (Array.isArray(raw?.accounts)) this.#accounts = raw.accounts;
-    } catch { /* no accounts yet -- a fresh server */ }
-    try {
-      this.#secret = Buffer.from((await readFile(this.#secretFile, 'utf8')).trim(), 'hex');
-      if (this.#secret.length < 16) throw new Error('short');
-    } catch {
-      // A NEW secret invalidates every outstanding cookie, which is the right
-      // behaviour when the old one could not be read: better everyone signs in
-      // again than sessions signed by a secret nobody can verify.
-      this.#secret = randomBytes(32);
-      await writeFile(this.#secretFile, this.#secret.toString('hex'), { mode: 0o600 })
-        .catch(err => console.error('[accounts] could not save the session secret:', err.message));
+    const configuredSecret = process.env.SESSION_SECRET;
+    if (!configuredSecret || Buffer.byteLength(configuredSecret) < 32) {
+      throw new Error('SESSION_SECRET must contain at least 32 bytes.');
     }
+    this.#secret = Buffer.from(configuredSecret, 'utf8');
+    this.#accounts = await this.#store.loadAccounts();
     console.log(`[accounts] ${this.#accounts.length} registered`);
-  }
-
-  #persist() {
-    const snapshot = JSON.stringify({ version: 1, accounts: this.#accounts });
-    this.#writing = this.#writing.then(async () => {
-      await writeFile(`${this.#file}.tmp`, snapshot);
-      await rename(`${this.#file}.tmp`, this.#file);
-    }).catch(err => console.error('[accounts] write failed:', err.message));
-    return this.#writing;
   }
 
   get count() { return this.#accounts.length; }
@@ -173,8 +147,15 @@ export class Accounts {
       verified: false,
       createdAt: Date.now(), lastSeen: Date.now(),
     };
+    try {
+      await this.#store.insertAccount(account);
+    } catch (error) {
+      if (error.code === '23505') {
+        return { error: 'That name or email is already registered.', field: 'username' };
+      }
+      throw error;
+    }
     this.#accounts.push(account);
-    await this.#persist();
     console.log(`[accounts] registered ${username}`);
     return { account };
   }
@@ -192,7 +173,7 @@ export class Accounts {
 
     this.#attempts.delete(ip);
     account.lastSeen = Date.now();
-    void this.#persist();
+    await this.#store.updateAccount(account);
     return { account };
   }
 
@@ -207,7 +188,7 @@ export class Accounts {
     }
     account.salt = randomBytes(16).toString('hex');
     account.hash = await this.#hash(next, account.salt);
-    await this.#persist();
+    await this.#store.updateAccount(account);
     return { account };
   }
 
@@ -217,8 +198,7 @@ export class Accounts {
    * A cookie value: the account id, when it expires, and an HMAC over both.
    *
    * Nothing secret rides in it, and it cannot be edited: changing either half
-   * breaks the signature. Its whole security rests on the secret staying in
-   * /data, which is the same thing the saves rest on.
+   * breaks the signature. The signing key is supplied through SESSION_SECRET.
    */
   issue(accountId) {
     const exp = Date.now() + SESSION_DAYS * 86_400_000;
@@ -228,6 +208,28 @@ export class Accounts {
 
   #sign(body) {
     return createHmac('sha256', this.#secret).update(body).digest('base64url');
+  }
+
+  issueAnonymous() {
+    const id = randomBytes(32).toString('base64url');
+    const exp = Date.now() + Accounts.ANON_DAYS * 86_400_000;
+    const body = `anon.${id}.${exp}`;
+    return `${body}.${this.#sign(body)}`;
+  }
+
+  verifyAnonymousToken(token) {
+    if (typeof token !== 'string') return null;
+    const i = token.lastIndexOf('.');
+    if (i < 0) return null;
+    const body = token.slice(0, i), sig = token.slice(i + 1);
+    const want = Buffer.from(this.#sign(body));
+    const got = Buffer.from(sig);
+    if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+    const parts = body.split('.');
+    if (parts.length !== 3 || parts[0] !== 'anon' || !/^[A-Za-z0-9_-]{43}$/.test(parts[1])) return null;
+    const exp = Number(parts[2]);
+    if (!Number.isFinite(exp) || Date.now() > exp) return null;
+    return parts[1];
   }
 
   /** The account a cookie names, or null if it is missing, stale or forged. */
@@ -247,13 +249,16 @@ export class Accounts {
   }
 
   static COOKIE = 'fiefdom_session';
+  static ANON_COOKIE = 'fiefdom_anon';
+  static ANON_DAYS = 365;
 
   /** The Set-Cookie for a fresh session, or for clearing one. */
-  static cookieHeader(value, { secure, clear = false } = {}) {
+  static cookieHeader(value, { secure, clear = false, anonymous = false } = {}) {
+    const name = anonymous ? Accounts.ANON_COOKIE : Accounts.COOKIE;
     const bits = [
-      `${Accounts.COOKIE}=${clear ? '' : value}`,
+      `${name}=${clear ? '' : value}`,
       'Path=/', 'HttpOnly', 'SameSite=Lax',
-      clear ? 'Max-Age=0' : `Max-Age=${SESSION_DAYS * 86_400}`,
+      clear ? 'Max-Age=0' : `Max-Age=${(anonymous ? Accounts.ANON_DAYS : SESSION_DAYS) * 86_400}`,
     ];
     if (secure) bits.push('Secure');
     return bits.join('; ');
@@ -262,6 +267,12 @@ export class Accounts {
   static readCookie(req) {
     const m = (req.headers.cookie || '').match(
       new RegExp(`(?:^|;\\s*)${Accounts.COOKIE}=([^;]+)`));
+    return m ? m[1] : null;
+  }
+
+  static readAnonymousCookie(req) {
+    const m = (req.headers.cookie || '').match(
+      new RegExp(`(?:^|;\\s*)${Accounts.ANON_COOKIE}=([^;]+)`));
     return m ? m[1] : null;
   }
 }

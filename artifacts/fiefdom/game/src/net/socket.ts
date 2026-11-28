@@ -15,6 +15,9 @@
  */
 
 import type { ClientMessage, ServerMessage } from './protocol';
+import {
+  clearMatchResume, rememberMatch, resumableMatchId,
+} from './resume';
 
 type Listener = (msg: ServerMessage) => void;
 
@@ -33,7 +36,7 @@ export class Net {
   /** Set once the server has said hello, so a caller can tell open from ready. */
   private greeted = false;
   /** Re-sent on every reconnect: the match we believe we are seated in. */
-  private rejoinId: string | null = null;
+  private rejoinId: string | null = resumableMatchId();
   private rejoinPending = false;
   private lastError = '';
 
@@ -78,15 +81,22 @@ export class Net {
       // still being on screen to tell us.
       if (msg.t === 'match') {
         this.rejoinId = msg.match ? msg.match.id : null;
-        if (msg.match) this.rejoinPending = false;
+        if (msg.match && msg.match.state !== 'over') {
+          rememberMatch(msg.match.id);
+          this.rejoinPending = false;
+        } else {
+          clearMatchResume();
+        }
       }
       if (msg.t === 'begin') {
         this.rejoinId = msg.match.id;
         this.rejoinPending = false;
+        rememberMatch(msg.match.id, msg.you);
       }
       if (msg.t === 'err' && this.rejoinPending) {
         this.rejoinId = null;
         this.rejoinPending = false;
+        clearMatchResume();
       }
       for (const fn of this.listeners) {
         try { fn(msg); } catch (e) { console.error('[net] listener:', e); }
@@ -116,6 +126,7 @@ export class Net {
     this.wanted = false;
     this.rejoinId = null;
     this.rejoinPending = false;
+    clearMatchResume();
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     this.ws?.close();
     this.ws = null;

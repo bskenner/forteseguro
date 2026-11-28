@@ -9,7 +9,8 @@ export default defineConfig({
   base: process.env.BASE_PATH || '/fiefdom/',
   publicDir: fileURLToPath(new URL('../../generated-artifacts/fiefdom/public/', import.meta.url)),
   define: {
-    __BUILD_ID__: JSON.stringify('8bb66ce-replit-paths'),
+    __BUILD_ID__: JSON.stringify('8bb66ce-replit-packed-sprites'),
+    __SPRITE_BUNDLE__: 'true',
     __VERSION__: JSON.stringify(pkg.version),
   },
   build: {

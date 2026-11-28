@@ -1,1 +1,6 @@
 - [Fiefdom: limites de escopo](fiefdom-scope.md) — importar o jogo original; não recriar, publicar nem ativar serviços pagos sem aprovação.
+- [Fiefdom: persistência](fiefdom-persistence.md) — contas/saves no PostgreSQL gerenciado; VM para WebSockets; saves anônimos isolados por navegador.
+- [Fiefdom: teste Chromium público](fiefdom-public-chromium.md) — alguns sprites falham só no Chromium headless público com ERR_CERT_VERIFIER_CHANGED; curl e teste local passam.
+- [Fiefdom: testes WebSocket](fiefdom-websocket-tests.md) — clientes de transporte manuais precisam responder a ping para sobreviver a verificações longas.
+- [Fiefdom: testes multiplayer no navegador](fiefdom-browser-multiplayer-tests.md) — use um processo Chromium separado por jogador para manter os dois loops de simulação avançando.
+- [Fiefdom: carregamento de sprites](fiefdom-sprite-loading.md) — agrupar downloads não elimina milhares de decodificações; preparar o atlas no build e medir até a tela abrir.
