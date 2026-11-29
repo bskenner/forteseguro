@@ -415,7 +415,11 @@ async function packFrames(
     canvas.width = W;
     canvas.height = H;
     pages.push(canvas);
-    ctxs.push(canvas.getContext('2d')!);
+    // Replit integration: a CPU-backed canvas. Every page is read straight
+    // back with getImageData below; on Chrome's default GPU-backed canvas
+    // that read is a synchronous GPU readback of up to 8192x8192 pixels (the
+    // console's "GPU stall due to ReadPixels"), on the main thread, at load.
+    ctxs.push(canvas.getContext('2d', { willReadFrequently: true })!);
   }
   if (page > 0) {
     console.log(`[assets] atlas is ${page + 1} pages of ${W}x${H}`);
