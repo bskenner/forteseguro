@@ -317,6 +317,13 @@ export class UnitBatch {
     s.tint.setXYZ(i, tint[0], tint[1], tint[2]);
   }
 
+  /** Whether any body is drawn this frame -- they move, and cast shadows,
+   *  so the shadow map has to be redrawn (see main.ts, shadow caching). */
+  get active(): boolean {
+    for (const s of this.slots.values()) if (s.count > 0) return true;
+    return false;
+  }
+
   flush(): void {
     for (const s of this.slots.values()) {
       s.geometry.instanceCount = s.count;

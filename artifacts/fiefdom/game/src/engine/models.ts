@@ -167,21 +167,99 @@ export class ModelLibrary {
 interface Slot {
   mesh: THREE.InstancedMesh;
   count: number;
+  /**
+   * Every placed instance, kept on the CPU: 16 floats of matrix and 3 of
+   * colour each, plus the middle of its footprint on the ground. The mesh's
+   * own buffers hold only the ones that survived the last cull (see cull()).
+   */
+  mats: Float32Array;
+  cols: Float32Array;
+  mid: Float32Array;
+  /** How far past its footprint's middle this model can show: its half
+   *  diagonal plus the shadow it throws. */
+  reach: number;
+  /** The model's height above its footing. */
+  height: number;
 }
 
 const _m = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
-const _c = new THREE.Color();
+const _r = new THREE.Matrix4();
+
+/** The sun's elevation is 48 degrees (iso.ts): a shadow is ~0.9x as long as
+ *  the thing that throws it. Rounded up. */
+const SHADOW_PER_HEIGHT = 1.0;
+
+/**
+ * What cull() needs to know about the view: the four corners of the screen
+ * cast onto the ground at height 0 (world x/z, in order around the screen),
+ * how far that quad slides per unit of height (a tall thing whose foot is
+ * off screen can still poke into view), and the height of the highest ground.
+ */
+export interface ViewGround {
+  corners: [number, number][];
+  slideX: number; slideZ: number; groundTop: number;
+}
+
+/** The view may drift this far (tiles) before the batch re-culls; the cull
+ *  margin includes it, so nothing that should show is ever missing. */
+const RECULL_DRIFT = 1;
+
+/** Whether (x, z) is inside the convex quad `q`, or within `k` of it. */
+function nearQuad(q: Float64Array, x: number, z: number, k: number): boolean {
+  for (let i = 0; i < 4; i++) {
+    // q holds, per edge, its start point and unit outward normal
+    const ax = q[i * 4], az = q[i * 4 + 1], nx = q[i * 4 + 2], nz = q[i * 4 + 3];
+    if ((x - ax) * nx + (z - az) * nz > k) return false;
+  }
+  return true;
+}
+
+/** Edge start points and unit outward normals of a convex quad, slid. */
+function quadEdges(c: [number, number][], dx: number, dz: number): Float64Array {
+  const out = new Float64Array(16);
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const [x0, z0] = c[i], [x1, z1] = c[(i + 1) & 3];
+    area += x0 * z1 - x1 * z0;
+  }
+  const sign = area > 0 ? 1 : -1;
+  for (let i = 0; i < 4; i++) {
+    const [x0, z0] = c[i], [x1, z1] = c[(i + 1) & 3];
+    const ex = x1 - x0, ez = z1 - z0, len = Math.hypot(ex, ez) || 1;
+    // outward is to the right of the edge for a counter-clockwise quad
+    out[i * 4] = x0 + dx; out[i * 4 + 1] = z0 + dz;
+    out[i * 4 + 2] = (ez / len) * sign; out[i * 4 + 3] = (-ex / len) * sign;
+  }
+  return out;
+}
 
 /**
  * A set of placed instances, rebuilt on demand. One per purpose -- the
  * static scenery, the few restless buildings that change every frame, the
  * placement ghost -- so the big one is only re-uploaded when something is
  * built or felled.
+ *
+ * Replit integration: per-instance culling. The meshes used to be drawn
+ * whole every frame with frustum culling off (one InstancedMesh spans the
+ * map, so three.js' per-object test could only ever say "visible"): every
+ * bush, oak and palm on the 200x200 map, ~2.2 million triangles, went
+ * through the main pass AND the shadow pass, though the view shows a small
+ * part of it. Now the full list lives on the CPU and only the instances
+ * near the view (see cull) are copied into the GPU buffer.
  */
 export class ModelBatch {
   readonly group = new THREE.Group();
   private slots = new Map<string, Slot>();
+  /**
+   * Bumped whenever what this batch draws actually changes -- so the shadow
+   * map, which only these meshes cast into, can be redrawn only then (see
+   * main.ts). A restless batch is rebuilt every frame with the same contents
+   * nearly always; that is not a change.
+   */
+  version = 0;
+  /** The view the instances were last culled for, or null for all of them. */
+  private rect: ViewGround | null = null;
 
   constructor(
     private lib: ModelLibrary,
@@ -212,35 +290,106 @@ export class ModelBatch {
       // rotate about the footprint's middle, in place
       const cx = x + w / 2, cz = z + d / 2;
       _t.makeTranslation(cx, 0, cz)
-        .multiply(new THREE.Matrix4().makeRotationY(turn * Math.PI / 2))
+        .multiply(_r.makeRotationY(turn * Math.PI / 2))
         .multiply(new THREE.Matrix4().makeTranslation(-cx, 0, -cz));
       _m.premultiply(_t);
     }
-    const mesh = this.slots.get(name)!.mesh;
-    mesh.setMatrixAt(slot.count, _m);
-    if (tint) _c.setRGB(tint[0], tint[1], tint[2]);
-    else _c.setRGB(1, 1, 1);
-    mesh.setColorAt(slot.count, _c);
+    const i = slot.count;
+    _m.toArray(slot.mats, i * 16);
+    if (tint) { slot.cols[i * 3] = tint[0]; slot.cols[i * 3 + 1] = tint[1]; slot.cols[i * 3 + 2] = tint[2]; }
+    else { slot.cols[i * 3] = 1; slot.cols[i * 3 + 1] = 1; slot.cols[i * 3 + 2] = 1; }
+    slot.mid[i * 2] = x + w / 2;
+    slot.mid[i * 2 + 1] = z + d / 2;
     slot.count++;
     return true;
   }
 
-  /** Upload what was added since clear(). */
+  /**
+   * Limit drawing to instances that can show inside `rect` -- the ground the
+   * screen covers, already widened for height (see main.ts viewGround) --
+   * each allowed its own reach past it. null draws everything. Cheap to
+   * call every frame: it only re-copies when the rectangle actually moved.
+   */
+  cull(rect: ViewGround | null): void {
+    const r = this.rect;
+    if (rect === r) return;
+    if (rect && r && rect.slideX === r.slideX && rect.slideZ === r.slideZ
+        && rect.groundTop === r.groundTop
+        && rect.corners.every(([x, z], i) =>
+          Math.abs(x - r.corners[i][0]) <= RECULL_DRIFT && Math.abs(z - r.corners[i][1]) <= RECULL_DRIFT)) return;
+    this.rect = rect ? { ...rect, corners: rect.corners.map(([x, z]) => [x, z] as [number, number]) } : null;
+    this.flush();
+  }
+
+  /**
+   * Upload what was added since clear() (and survives the cull) -- but only
+   * if it differs from what the GPU already has: a restless batch is rebuilt
+   * every frame, and re-sending identical matrices was a wasted upload and,
+   * worse, would force the shadow map to be redrawn every frame.
+   */
   flush(): void {
+    const r = this.rect;
+    const q0 = r ? quadEdges(r.corners, 0, 0) : null;
+    let changed = false;
     for (const s of this.slots.values()) {
-      s.mesh.count = s.count;
-      s.mesh.visible = s.count > 0;
-      if (s.count > 0) {
+      const dstM = s.mesh.instanceMatrix.array as Float32Array;
+      const dstC = s.mesh.instanceColor!.array as Float32Array;
+      let n = 0, differs = false;
+      // The quad on the ground, and the same quad slid to where the screen
+      // meets the top of this model standing on the highest ground; an
+      // instance near either can show. The margin is the model's own
+      // footprint and shadow, plus the drift allowed before a re-cull.
+      const k = s.reach + RECULL_DRIFT * 1.5;
+      const h = r ? r.groundTop + s.height : 0;
+      const q1 = r ? quadEdges(r.corners, r.slideX * h, r.slideZ * h) : null;
+      for (let i = 0; i < s.count; i++) {
+        if (q0 && q1) {
+          const mx = s.mid[i * 2], mz = s.mid[i * 2 + 1];
+          if (!nearQuad(q0, mx, mz, k) && !nearQuad(q1, mx, mz, k)) continue;
+        }
+        for (let e = 0; e < 16; e++) {
+          const v = s.mats[i * 16 + e];
+          if (dstM[n * 16 + e] !== v) { dstM[n * 16 + e] = v; differs = true; }
+        }
+        for (let e = 0; e < 3; e++) {
+          const v = s.cols[i * 3 + e];
+          if (dstC[n * 3 + e] !== v) { dstC[n * 3 + e] = v; differs = true; }
+        }
+        n++;
+      }
+      if (n !== s.mesh.count) differs = true;
+      if (!differs) continue;
+      changed = true;
+      s.mesh.count = n;
+      s.mesh.visible = n > 0;
+      if (n > 0) {
+        // Only the part in use goes up to the GPU.
+        s.mesh.instanceMatrix.clearUpdateRanges();
+        s.mesh.instanceMatrix.addUpdateRange(0, n * 16);
         s.mesh.instanceMatrix.needsUpdate = true;
-        if (s.mesh.instanceColor) s.mesh.instanceColor.needsUpdate = true;
+        s.mesh.instanceColor!.clearUpdateRanges();
+        s.mesh.instanceColor!.addUpdateRange(0, n * 3);
+        s.mesh.instanceColor!.needsUpdate = true;
       }
     }
+    if (changed) this.version++;
   }
 
   private slot(name: string, entry: ModelEntry): Slot {
     let s = this.slots.get(name);
     if (s) return s;
-    s = { mesh: this.make(entry, 16), count: 0 };
+    const geo = entry.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const height = Math.max(0, geo.boundingBox!.max.y);
+    const [w, d] = entry.footprint;
+    s = {
+      mesh: this.make(entry, 16), count: 0,
+      mats: new Float32Array(16 * 16), cols: new Float32Array(16 * 3), mid: new Float32Array(16 * 2),
+      // Half the footprint's diagonal, one tile of slack for models that
+      // overhang their squares, and the shadow.
+      reach: Math.hypot(w, d) / 2 + 1 + height * SHADOW_PER_HEIGHT,
+      height,
+    };
     s.mesh.name = name;
     this.slots.set(name, s);
     this.group.add(s.mesh);
@@ -260,12 +409,15 @@ export class ModelBatch {
     }
     const mesh = new THREE.InstancedMesh(entry.geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // allocate the colour buffer up front so setColorAt never reallocates
-    mesh.setColorAt(0, _c.setRGB(1, 1, 1));
+    // allocate the colour buffer up front; flush() fills it
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
     mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = this.opts.shadows;
     mesh.receiveShadow = this.opts.shadows;
     mesh.frustumCulled = false;
+    // Nothing drawn until flush() says so (it compares against this).
+    mesh.count = 0;
+    mesh.visible = false;
     if (this.opts.ghost) mesh.renderOrder = 11;
     return mesh;
   }
@@ -273,12 +425,14 @@ export class ModelBatch {
   private grow(name: string, slot: Slot): void {
     const old = slot.mesh;
     const entry = this.lib.entries.get(name)!;
-    const bigger = this.make(entry, old.instanceMatrix.count * 2);
+    const cap = old.instanceMatrix.count * 2;
+    const bigger = this.make(entry, cap);
     bigger.name = name;
-    for (let i = 0; i < slot.count; i++) {
-      old.getMatrixAt(i, _m); bigger.setMatrixAt(i, _m);
-      old.getColorAt(i, _c); bigger.setColorAt(i, _c);
-    }
+    // The CPU lists carry everything; the new mesh is filled by flush().
+    const grown = (a: Float32Array, per: number) => { const b = new Float32Array(cap * per); b.set(a); return b; };
+    slot.mats = grown(slot.mats, 16);
+    slot.cols = grown(slot.cols, 3);
+    slot.mid = grown(slot.mid, 2);
     this.group.remove(old);
     old.dispose();
     this.group.add(bigger);

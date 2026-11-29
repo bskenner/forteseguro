@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { IsoCamera } from './engine/camera';
 import { Terrain } from './engine/terrain';
 import { SpriteBatch } from './engine/sprites';
-import { ModelLibrary, ModelBatch } from './engine/models';
+import { ModelLibrary, ModelBatch, type ViewGround } from './engine/models';
 import { Lighting } from './engine/lighting';
 import { UnitLibrary, UnitBatch } from './engine/units';
 import { loadTileArray, loadGroundArrays, buildCombinedAtlas, type CombinedAtlas } from './engine/assets';
@@ -256,6 +256,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   if (models) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Replit integration: the shadow map is redrawn only when something that
+    // casts into it, or the sun's view of it, has changed (see drawScene).
+    // It was redrawn every frame -- a second pass over every mesh on screen,
+    // about half of all the vertex work -- while the camera sat still.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     // The game's look is the art seen through a gamma curve: the sprite and
     // terrain shaders are raw, so they sample their sRGB textures (decoded
     // to linear by the GPU) and write that straight to the canvas with no
@@ -5320,6 +5326,39 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    * separate test-only draw path has twice now let me verify something that
    * the real loop was not actually doing.
    */
+  /** What the shadow map was last drawn for; see drawScene. */
+  let shadowSig = '';
+  /**
+   * The ground the screen shows, for ModelBatch.cull: the screen's four
+   * corners cast onto height 0, how far that quad slides per unit of height
+   * (the foot of a tall thing can be off screen while its top is on it), and
+   * the top of the highest ground. Each batch allows for its own models'
+   * height, footprint and shadow, and only re-culls once the view has
+   * drifted a tile.
+   */
+  let groundTop = -1;
+  function viewGround(): ViewGround {
+    if (groundTop < 0) {
+      groundTop = 0;
+      for (let z = 0; z <= MAP_H; z += 2) {
+        for (let x = 0; x <= MAP_W; x += 2) groundTop = Math.max(groundTop, terrain.heightAt(x, z));
+      }
+    }
+    const W = iso.viewWidth, H = iso.viewHeight;
+    const corners = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([px, py]) => {
+      const p = iso.screenToGround(px, py, 0);
+      return [p.x, p.z] as [number, number];
+    });
+    const lift = iso.screenToGround(W / 2, H / 2, 1), base = iso.screenToGround(W / 2, H / 2, 0);
+    return {
+      corners,
+      // Rounded so a still camera compares equal frame to frame.
+      slideX: Math.round((lift.x - base.x) * 1000) / 1000,
+      slideZ: Math.round((lift.z - base.z) * 1000) / 1000,
+      groundTop,
+    };
+  }
+
   function drawScene(render = true): void {
     const rot = iso.rotation;
     // Sprite scenery was rendered per rotation and must be re-picked when it
@@ -5620,11 +5659,31 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     { const [vx, vy, vz] = cameraDirectionAz(az); projectiles.setView(vx, vy, vz); }
     projectiles.render();
 
+    // Replit integration: draw only the scenery that can show (see
+    // ModelBatch.cull). Re-copied only once the view has drifted a tile.
+    if (staticModels) {
+      const view = viewGround();
+      staticModels.cull(view);
+      restlessModels!.cull(view);
+    }
     if (lighting) {
       lighting.update(iso.target, iso.viewWidth, iso.viewHeight, iso.pixelsPerUnit);
       terrain.setShadow(lighting.sun);
       sprites.setShadow(lighting.sun);
       if (unitBatch) { unitBatch.setShadow(lighting.sun); unitBatch.flush(); }
+      // What the shadow map depends on: where the sun stands and looks, its
+      // frustum, and the contents of the batches that cast into it. Animated
+      // unit meshes move every frame, so while any are drawn it is redrawn
+      // every frame, as before.
+      const sun = lighting.sun, cam = sun.shadow.camera;
+      const sig = `${sun.position.x},${sun.position.y},${sun.position.z},`
+        + `${sun.target.position.x},${sun.target.position.y},${sun.target.position.z},`
+        + `${cam.left},${cam.top},${cam.near},${cam.far},${sun.shadow.mapSize.x},`
+        + `${staticModels?.version},${restlessModels?.version}`;
+      if (sig !== shadowSig || unitBatch?.active) {
+        shadowSig = sig;
+        renderer.shadowMap.needsUpdate = true;
+      }
     }
     if (render) {
       renderer.render(scene, iso.camera);
@@ -6123,6 +6182,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     town, igniteBuilding,
     manable: () => [...manableTiles(state.buildings)],
     snapshot, applySave, openPause,
+    /** What the shadow map was last drawn for (see drawScene), for tests. */
+    shadowSig: () => shadowSig,
     isPaused: () => paused,
     /** The season in force, or null. `fortunes.update` runs it. */
     fortunes,
