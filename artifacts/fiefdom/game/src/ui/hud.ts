@@ -9,6 +9,7 @@ import {
   type RationLevel, type Resource,
 } from '../game/defs';
 import type { GameState } from '../game/state';
+import { NOTICE_LIFE_MS } from '../game/state';
 import type { Placement } from '../game/placement';
 import type { Audio } from '../engine/audio';
 
@@ -1957,6 +1958,15 @@ export class Hud {
         // number is only interesting once there is one to count.
         tally.textContent = n ? String(n) : '';
         tally.style.display = n ? '' : 'none';
+        // Replit integration: say what the number is. Playtesters read the
+        // badge on Stockpile and Granary as an error count; it is how many you
+        // have, and a painted store counts every square laid, so a modest
+        // stockpile already shows a big number.
+        const label = def.label.toLowerCase();
+        const what = storeSquare(def)
+          ? `${n} ${label} square${n === 1 ? '' : 's'} laid (each square counts)`
+          : `You have ${n} ${label}${n === 1 ? '' : 's'}`;
+        if (n && tally.title !== what) tally.title = what;
       }
     }
     for (const b of Array.from(this.controls.querySelectorAll('button'))) {
@@ -2112,14 +2122,22 @@ export class Hud {
     }
 
     // notices
-    const live = s.notices.filter(n => s.elapsed - n.at < 6);
-    const sig = live.map(n => n.id).join(',');
+    // Replit integration: real-time lifetime (see NOTICE_LIFE_MS), and at most
+    // MAX_NOTICES on screen -- the newest -- so a burst does not wall off the
+    // middle of the view.
+    const now = performance.now();
+    const MAX_NOTICES = 4;
+    const live = s.notices
+      .filter(n => now - n.shownAt < NOTICE_LIFE_MS[n.kind])
+      .slice(-MAX_NOTICES);
+    const sig = live.map(n => `${n.id}x${n.count}`).join(',');
     if (sig !== this.noticeSig) {
       this.noticeSig = sig;
       this.notices.innerHTML = live.map(n => {
         const go = n.where
           ? ` data-go="${n.where.x},${n.where.z}" title="Click to look at it"` : '';
-        return `<div class="${n.kind}${n.where ? ' go' : ''}"${go}>${n.text}</div>`;
+        const times = n.count > 1 ? ` ×${n.count}` : '';
+        return `<div class="${n.kind}${n.where ? ' go' : ''}"${go}>${n.text}${times}</div>`;
       }).join('');
     }
 

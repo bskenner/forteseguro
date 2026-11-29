@@ -26,6 +26,7 @@ import { EnemyWorkers } from './game/enemyworkers';
 import { Placement, type PlacementWorld } from './game/placement';
 import { Hud } from './ui/hud';
 import { showMenu } from './ui/menu';
+import { createLoadingBar } from './ui/loadingBar';
 import { showEditor } from './ui/editor';
 import { applyCustomMap, hashVariant, type CustomMap } from './game/custom';
 import { manableTiles } from './game/access';
@@ -120,11 +121,29 @@ const GATHER_SPACING = 0.85;
 /**
  * The longest single simulation step, in seconds.
  *
- * Doubles as the clamp on a real frame's dt -- a stalled tab must not hand the
- * world a two-second stride -- and as the slice size for fast forward, so at 3x
- * the systems still only ever see a step they already cope with.
+ * The slice size advanceSim cuts a frame's game time into, so at 3x -- or
+ * when a slow frame is caught up -- the systems still only ever see a step
+ * they already cope with. (It used to double as the clamp on a real frame's
+ * dt; see MAX_FRAME_DT below.)
  */
 const MAX_SIM_STEP = 0.1;
+/**
+ * Replit integration: the frame loop's real-time clamps.
+ *
+ * The loop used to clamp each frame's dt to MAX_SIM_STEP, so below 10 FPS the
+ * game clock ran slow -- at 3 FPS (a browser without a GPU) a "Normal" day took
+ * three times as long and players reported the clock barely moving. Now a
+ * frame's real time is clamped only against a genuine stall (MAX_FRAME_DT, so
+ * a backgrounded tab still does not resume by fast-forwarding minutes), and
+ * advanceSim catches up in MAX_SIM_STEP slices as before, at most
+ * MAX_STEPS_PER_FRAME of them per frame; anything beyond that is dropped
+ * rather than let a slow machine spiral into ever-longer frames.
+ * The camera and pan stay on a tighter clamp so one slow frame does not
+ * throw the view across the map.
+ */
+const MAX_FRAME_DT = 1;
+const MAX_STEPS_PER_FRAME = 20;
+const MAX_CAMERA_DT = 0.25;
 
 /**
  * How close to the window edge the pointer scrolls the map, in pixels.
@@ -200,24 +219,35 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // scenery while the two coexist. Units are sprites either way for now.
   const use3d = flags.get('r3d') !== '0';
 
+  // Replit integration: a progress bar with a percentage (ui/loadingBar.ts).
+  // Weights are roughly each loader's share of the download: the packed
+  // sprite atlas dominates, then the models; tiles, ground and units are
+  // small. Without the 3D world only tiles and sprites load.
+  const bar = createLoadingBar(loading, use3d
+    ? { sprites: 50, models: 32, tiles: 4, ground: 8, units: 6 }
+    : { sprites: 90, tiles: 10 });
   let modelProgress = '';
   let spriteProgress = '';
   const showLoadingProgress = () => {
-    loading.textContent = [modelProgress, spriteProgress].filter(Boolean).join(' · ');
+    bar.detail([modelProgress, spriteProgress].filter(Boolean).join(' · '));
   };
+  const finished = <T>(stage: string, p: Promise<T>) => p.then(v => { bar.stage(stage, 1); return v; });
 
   const [tiles, atlas, models, units, ground] = await Promise.all([
-    loadTileArray(`${import.meta.env.BASE_URL}assets/tiles`),
-    buildCombinedAtlas(`${import.meta.env.BASE_URL}assets/sprites`, (done, total, detail) => {
+    finished('tiles', loadTileArray(`${import.meta.env.BASE_URL}assets/tiles`)),
+    finished('sprites', buildCombinedAtlas(`${import.meta.env.BASE_URL}assets/sprites`, (done, total, detail, fraction) => {
       spriteProgress = detail ?? `loading sprites ${done}/${total}…`;
+      bar.stage('sprites', fraction ?? (total ? done / total : 0));
       showLoadingProgress();
-    }),
-    use3d ? ModelLibrary.load(`${import.meta.env.BASE_URL}assets/models`, renderer.capabilities.getMaxAnisotropy(), (done, total) => {
+    })),
+    use3d ? finished('models', ModelLibrary.load(`${import.meta.env.BASE_URL}assets/models`, renderer.capabilities.getMaxAnisotropy(), (done, total) => {
       modelProgress = `loading models ${done}/${total}…`;
+      bar.stage('models', total ? done / total : 0);
       showLoadingProgress();
-    }) : Promise.resolve(null),
-    use3d ? UnitLibrary.load(`${import.meta.env.BASE_URL}assets/units`) : Promise.resolve(null),
-    use3d ? loadGroundArrays(`${import.meta.env.BASE_URL}assets/ground`) : Promise.resolve(null),
+    })) : Promise.resolve(null),
+    use3d ? finished('units', UnitLibrary.load(`${import.meta.env.BASE_URL}assets/units`,
+      (done, total) => bar.stage('units', total ? done / total : 0))) : Promise.resolve(null),
+    use3d ? finished('ground', loadGroundArrays(`${import.meta.env.BASE_URL}assets/ground`)) : Promise.resolve(null),
   ]) as [Awaited<ReturnType<typeof loadTileArray>>, CombinedAtlas, ModelLibrary | null, UnitLibrary | null,
         Awaited<ReturnType<typeof loadGroundArrays>> | null];
   if (models?.missing.length) {
@@ -3728,6 +3758,15 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
   let turning = false;
   let mouseX = 0, mouseY = 0;
+  /**
+   * Replit integration: whether a mouse or pen is over the world right now.
+   * mouseX/mouseY keep their last value when the pointer leaves the canvas
+   * (onto a panel, or out of the window), and the frame loop kept describing
+   * whatever building was under that stale spot, so its tooltip stuck. Touch
+   * is left alone: a finger "leaves" on every lift, and a tap is how a phone
+   * asks what something is.
+   */
+  let pointerOnWorld = false;
 
   // Edge scrolling needs the pointer wherever it is, not only over the canvas:
   // the whole point is the last few pixels at the side of the screen. Tracked
@@ -3764,6 +3803,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       return;
     }
     if (e.button !== 0) return;
+    // A touch has no hover, so this is the first the world hears of where it is.
+    mouseX = e.clientX; mouseY = e.clientY;
     dragging = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
     // A wall, a moat, a line of ditches: press where the run starts, release
@@ -3895,6 +3936,15 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
     if (placement.selected && (!dragMoved || placement.dragFrom)) {
       const pending = placement.selected;
+      // Replit integration: aim at where the button came UP, not at wherever
+      // the last frame left the ghost. `placement.run()` reads the hover tile,
+      // which only the frame loop moved; at a low frame rate that tile lagged
+      // the cursor (the building landed where the pointer had been), and with
+      // no frame since the pointer arrived -- a first click, or any tap on a
+      // touch screen -- there was no hover at all and the click did nothing.
+      mouseX = e.clientX; mouseY = e.clientY;
+      const at = pickTile(e.clientX, e.clientY);
+      placement.moveTo(at.x, at.z);
       const tiles = placement.run();
       placement.dragFrom = null;
       if (tiles.length) buildRun(pending, tiles, e.shiftKey);
@@ -3908,7 +3958,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     edgeX = e.clientX; edgeY = e.clientY;
     edgePointer = e.pointerType !== 'touch';
     edgeOverUi = e.target !== canvas;
+    if (edgePointer) pointerOnWorld = e.target === canvas;
   }, { passive: true });
+  canvas.addEventListener('pointerleave', e => {
+    if (e.pointerType !== 'touch') pointerOnWorld = false;
+  });
+  window.addEventListener('blur', () => { pointerOnWorld = false; });
   // Leaving the window or losing focus parks it. Without this, flicking the
   // pointer off to another monitor leaves the map scrolling for ever.
   const stopEdge = () => { edgeX = -1; edgeY = -1; };
@@ -3917,6 +3972,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
   canvas.addEventListener('pointermove', e => {
     mouseX = e.clientX; mouseY = e.clientY;
+    pointerOnWorld = true;
     if (turning) {
       iso.rotateByDeg(-(e.clientX - lastX) * 0.3);
       lastX = e.clientX; lastY = e.clientY;
@@ -4863,7 +4919,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // Clamp AND discard while paused, so a menu left open for two minutes does
     // not resume by fast-forwarding the settlement through two minutes of
     // starvation the moment it closes.
-    const dt = paused ? 0 : Math.min(MAX_SIM_STEP, (now - last) / 1000);
+    const realDt = paused ? 0 : Math.min(MAX_FRAME_DT, Math.max(0, (now - last) / 1000));
+    const dt = Math.min(MAX_CAMERA_DT, realDt);
     last = now;
     if (paused) {
       drawScene();
@@ -4908,7 +4965,9 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // time, so a paused settlement is still one you can look around and plan
     // in -- unlike the Esc menu, which stops the frame outright.
     prof.mark('input');
-    advanceSim(dt * state.speedMult);
+    // Fixed-step catch-up: the whole real frame time, sliced by advanceSim
+    // into MAX_SIM_STEP steps, capped at MAX_STEPS_PER_FRAME steps.
+    advanceSim(Math.min(realDt * state.speedMult, MAX_STEPS_PER_FRAME * MAX_SIM_STEP));
     autosave();
     persistMatchResume();
     netTick(dt);
@@ -4946,8 +5005,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // Shown while the wrecking tool is armed too, and especially then:
       // knowing what is about to come down is worth more at that moment than
       // at any other.
+      // Nothing to describe while the pointer is off the world (see
+      // pointerOnWorld); touch never sets it, so check the last pointer type.
       const t = pickTile(mouseX, mouseY);
-      const what = describeAt(t.x, t.z);
+      const what = pointerOnWorld || !edgePointer ? describeAt(t.x, t.z) : null;
       if (what) {
         hud.showTip(mouseX, mouseY,
           hud.demolishing && !what.foe ? `Pull down ${what.title}` : what.title,
@@ -5665,6 +5726,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       rally: rallyPoint,
       difficulty,
       fortune: fortunes.save(),
+      // Replit integration: the pace and the view come back with the game.
+      speed: state.speed,
+      camera: {
+        x: iso.target.x, y: iso.target.y, z: iso.target.z,
+        zoom: iso.zoom, az: iso.azimuthDeg,
+      },
     };
   }
 
@@ -5903,6 +5970,11 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     recomputeTerritory();   // the lands, from the restored keep and walls
     rebuildFirePosts();
     staticDirty = true;
+    // Replit integration: game speed and camera, when the save has them
+    // (older saves do not, and keep the defaults). setSpeed ignores an
+    // out-of-range index, and in a match the speed is locked anyway.
+    if (typeof sv.speed === 'number') state.setSpeed(sv.speed);
+    if (sv.camera) iso.restoreView(sv.camera);
     state.notify('Game loaded', 'info');
   }
 
@@ -6131,7 +6203,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // Prepare the scene without rendering it: a render here would synchronously
   // compile the shaders before compileAsync ever had a chance to help.
   if (models) {
-    loading.textContent = 'warming up the graphics…';
+    bar.complete('warming up the graphics…');
     await new Promise(r => setTimeout(r, 0));   // let the text paint
     drawScene(false);
     await renderer.compileAsync(scene, iso.camera);
@@ -6225,6 +6297,9 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     loading.textContent = 'opening the editor…';
     loading.classList.add('done');
     await showEditor(MAP_W, MAP_H, choice.edit);
+    // Replit integration: do not leave the stale caption sitting, invisible,
+    // in the DOM behind the menu.
+    loading.textContent = '';
     loading.classList.remove('done');
   }
 })()

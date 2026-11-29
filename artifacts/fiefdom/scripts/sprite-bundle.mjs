@@ -11,7 +11,9 @@ export async function bundleSprites(directory) {
     ...buildings.map(m => ({ ...m, file: `${m.name}_${m.rotation}.png` })),
     ...units.sprites.map(m => ({ ...m, file: `${m.name}.png` })),
   ].sort((a, b) => b.height - a.height);
-  const digest = createHash('sha256').update('lossless-atlas-v2');
+  // v3: same pixels, smaller file (see the png() options below). The seed is
+  // part of the hash, so a cached v2 page is rebuilt rather than reused.
+  const digest = createHash('sha256').update('lossless-atlas-v3');
   digest.update(JSON.stringify([buildings, units]));
   for (const file of [...new Set(entries.map(e => e.file))].sort()) {
     const bytes = await readFile(join(directory, file));
@@ -49,7 +51,12 @@ export async function bundleSprites(directory) {
   for (let p = 0; p < layers.length; p++) {
     const file = `packed-${hash}-${p}.png`;
     await sharp({ create: { width, height, channels: 4, background: '#00000000' } })
-      .composite(layers[p]).png({ compressionLevel: 3 }).toFile(join(directory, file));
+      // Replit integration: maximum lossless compression. This page is the
+      // biggest download in the game (~65 MB at level 3); level 9 with
+      // adaptive filtering brings it to ~50 MB for ~30 s more, once, at build
+      // time (the page is cached in generated-artifacts and reused after).
+      .composite(layers[p]).png({ compressionLevel: 9, adaptiveFiltering: true })
+      .toFile(join(directory, file));
     pages.push(file);
   }
   const manifest = { version: 2, hash, width, height, count: entries.length, pages };

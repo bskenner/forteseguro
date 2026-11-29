@@ -10,7 +10,14 @@ import * as THREE from 'three';
  */
 declare const __BUILD_ID__: string;
 declare const __SPRITE_BUNDLE__: boolean;
+/**
+ * Replit integration: content hash of the asset tree, from scripts/build.mjs.
+ * __BUILD_ID__ is a fixed label on this build, so on its own it would never
+ * change when an asset did. A versioned URL is cached for good by the server.
+ */
+declare const __ASSET_VERSION__: string;
 const V = (() => {
+  if (typeof __ASSET_VERSION__ === 'string' && __ASSET_VERSION__) return `?v=${__ASSET_VERSION__}`;
   if (typeof __BUILD_ID__ === 'string') return `?v=${__BUILD_ID__}`;
   // Reaching here means the bundle was built without vite.config.ts, so asset
   // URLs are unversioned and any browser holding an older copy will keep it.
@@ -20,6 +27,33 @@ const V = (() => {
     + 'stale cache cannot be busted. Check vite.config.ts reached the build.');
   return '';
 })();
+
+/** The cache-busting query for asset URLs, for the model and unit loaders. */
+export const ASSET_QUERY = V;
+
+/**
+ * Run `fn` over `items` with at most `limit` in flight, keeping result order.
+ *
+ * Replit integration: the tile and ground loaders fetched their images one at
+ * a time, and on the published app every request costs ~0.5-1.5 s of latency
+ * before the first byte, so 36 tiles + 18 ground textures in series were most
+ * of a minute on their own.
+ */
+export async function mapLimit<T, R>(
+  items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 import type { Atlas, Frame } from './sprites';
 
@@ -36,7 +70,12 @@ export function meanLinear(px: Uint8Array | Uint8ClampedArray, offset = 0, count
 
 const IMAGE_RETRY_DELAYS = [300, 900];
 
-type SpriteProgress = (done: number, total: number, detail?: string) => void;
+/**
+ * `fraction` (0..1) is how far the sprite stage has got, for a progress bar.
+ * Downloading the atlas is measured in bytes, so it moves smoothly even while
+ * `done` stays at 0 until the page is decoded.
+ */
+type SpriteProgress = (done: number, total: number, detail?: string, fraction?: number) => void;
 
 /** Decode a few lossless prebuilt pages rather than thousands of tiny PNGs. */
 async function loadSpriteBundle(
@@ -69,10 +108,13 @@ async function loadSpriteBundle(
       if (mb !== reported) {
         reported = mb;
         const expected = size > 0 ? `/${Math.ceil(size / 1048576)}` : '';
-        progress?.(0, total, `downloading sprites ${mb}${expected} MB…`);
+        // Downloading is ~90% of this stage; decoding the page is the rest.
+        const within = size > 0 ? Math.min(1, received / size) : 0;
+        progress?.(0, total, `downloading sprites ${mb}${expected} MB…`,
+          ((p + within) / meta.pages.length) * 0.9);
       }
     }
-    progress?.(0, total, 'preparing sprite atlas…');
+    progress?.(0, total, 'preparing sprite atlas…', ((p + 1) / meta.pages.length) * 0.9);
     const png = new Blob(chunks, { type: 'image/png' });
     let image: ImageBitmap | HTMLImageElement;
     if (typeof createImageBitmap === 'function') image = await createImageBitmap(png);
@@ -87,7 +129,8 @@ async function loadSpriteBundle(
     } finally {
       if ('close' in image) image.close();
     }
-    progress?.(Math.round(total * (p + 1) / contexts.length), total);
+    progress?.(Math.round(total * (p + 1) / contexts.length), total, undefined,
+      0.9 + 0.1 * (p + 1) / contexts.length);
   }
 }
 
@@ -152,9 +195,15 @@ export async function loadTileArray(base: string): Promise<{
   canvas.height = tilePx;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 
+  // Fetched several at a time (see mapLimit), drawn in order below.
+  const urls: string[] = [];
+  for (let t = 0; t < types.length; t++) {
+    for (let v = 0; v < variants; v++) urls.push(`${base}/${types[t]}_${v}.png${V}`);
+  }
+  const images = await mapLimit(urls, 8, url => loadImage(url));
   for (let t = 0; t < types.length; t++) {
     for (let v = 0; v < variants; v++) {
-      const img = await loadImage(`${base}/${types[t]}_${v}.png${V}`);
+      const img = images[t * variants + v];
       ctx.clearRect(0, 0, tilePx, tilePx);
       ctx.drawImage(img, 0, 0, tilePx, tilePx);
       const px = ctx.getImageData(0, 0, tilePx, tilePx).data;
@@ -219,8 +268,10 @@ export async function loadGroundArrays(base: string): Promise<GroundArrays> {
   const build = async (suffix: string, srgb: boolean, px: number) => {
     canvas.width = px; canvas.height = px;
     const data = new Uint8Array(px * px * 4 * types.length);
+    // Fetched in parallel, drawn in order.
+    const images = await mapLimit(types, 8, type => loadImage(`${base}/${type}_${suffix}.webp${V}`));
     for (let t = 0; t < types.length; t++) {
-      const img = await loadImage(`${base}/${types[t]}_${suffix}.webp${V}`);
+      const img = images[t];
       ctx.drawImage(img, 0, 0, px, px);
       const src = ctx.getImageData(0, 0, px, px).data;
       const offset = t * px * px * 4;
@@ -242,7 +293,13 @@ export async function loadGroundArrays(base: string): Promise<GroundArrays> {
     tex.needsUpdate = true;
     return tex;
   };
+  // Warm the HTTP cache for the normal maps while the colour set is built, so
+  // the two sets download together; `build` shares one canvas, so the drawing
+  // itself stays one set at a time.
+  const warmNormals = mapLimit(types, 8, type =>
+    loadImage(`${base}/${type}_nrm.webp${V}`).catch(() => null));
   const colour = await build('col', true, index.px);
+  await warmNormals;
   const normal = await build('nrm', false, index.pxNormal ?? index.px);
   return { colour, normal, types, span, means };
 }
@@ -385,7 +442,9 @@ async function packFrames(
           if (stopped) return;
           ctxs[p.page].drawImage(img, p.px, p.py);
           done++;
-          if (done === 1 || done % 128 === 0 || done === total) onProgress?.(done, total);
+          if (done === 1 || done % 128 === 0 || done === total) {
+            onProgress?.(done, total, undefined, done / total);
+          }
         } catch (error) {
           stopped = true;
           throw error;

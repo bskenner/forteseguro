@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ASSET_QUERY } from './assets';
 
 /**
  * The static world as real meshes.
@@ -59,24 +60,29 @@ export class ModelLibrary {
   static async load(base: string, anisotropy: number,
                     onProgress?: (done: number, total: number) => void): Promise<ModelLibrary> {
     const lib = new ModelLibrary();
+    // Replit integration: every URL carries the asset version (?v=), so the
+    // server can let the browser cache it for good -- see ASSET_QUERY.
     const [manifest, specs] = await Promise.all([
-      fetch(`${base}/models.json`).then(r => r.json()) as Promise<ModelManifest>,
-      fetch(`${base}/materials.json`).then(r => r.json()) as Promise<Record<string, MaterialSpec>>,
+      fetch(`${base}/models.json${ASSET_QUERY}`).then(r => r.json()) as Promise<ModelManifest>,
+      fetch(`${base}/materials.json${ASSET_QUERY}`).then(r => r.json()) as Promise<Record<string, MaterialSpec>>,
     ]);
     const textures = lib.buildMaterials(base, specs, anisotropy);
 
     const names = Object.keys(manifest);
     const loader = new GLTFLoader();
     let done = 0;
-    // A handful at a time: the browser queues past six anyway, and a hundred
-    // and fifty simultaneous fetches just make the progress bar jerky.
+    // A dozen at a time. Six was right for HTTP/1.1, where the browser queues
+    // past six per host anyway; the published app is served over HTTP/2 and
+    // every request pays ~0.5-1.5 s of latency before its first byte, so six
+    // in flight left the link idle most of the time and 146 models took
+    // minutes. Twelve keeps it busy without letting all ~150 start at once.
     const queue = names.slice();
     const worker = async () => {
       for (;;) {
         const name = queue.shift();
         if (!name) return;
         try {
-          const gltf = await loader.loadAsync(`${base}/${name}.glb`);
+          const gltf = await loader.loadAsync(`${base}/${name}.glb${ASSET_QUERY}`);
           lib.adopt(name, gltf, manifest[name].footprint);
         } catch {
           lib.missing.push(name);
@@ -85,7 +91,7 @@ export class ModelLibrary {
         onProgress?.(done, names.length);
       }
     };
-    await Promise.all([...Array.from({ length: 6 }, worker), ...textures]);
+    await Promise.all([...Array.from({ length: 12 }, worker), ...textures]);
     return lib;
   }
 
@@ -97,7 +103,7 @@ export class ModelLibrary {
       let done: () => void = () => {};
       pending.push(new Promise<void>(resolve => { done = resolve; }));
       // settled either way: a tile that fails to load is a plain material
-      const t = tl.load(`${base}/${path}`, () => done(), undefined, () => done());
+      const t = tl.load(`${base}/${path}${ASSET_QUERY}`, () => done(), undefined, () => done());
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(1 / span, 1 / span);
       t.anisotropy = anisotropy;

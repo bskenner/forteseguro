@@ -382,17 +382,20 @@ export function showMenu(): Promise<MenuChoice> {
                      + 'The first load takes a moment while the sprites are read.';
     root.appendChild(note);
 
-    // Credit and help (Portuguese) for this import. Links are relative to the base path.
+    // Credit and help for this import. Links are relative to the base path.
+    // Replit integration: in English like the rest of the UI (it was the one
+    // Portuguese block on an English screen). The compatibility page itself
+    // is still in Portuguese, and the link says so.
     const credit = document.createElement('details');
     credit.className = 'credit';
-    credit.innerHTML = '<summary>Créditos e ajuda</summary>'
-      + '<p>Fiefdom é um jogo de código aberto de halvar20000, importado sem alterações de jogabilidade. '
-      + 'O lobby original não oferece salas privadas nem convites. '
-      + 'A jogabilidade no Mac ainda não foi verificada.</p>'
-      + '<p><a href="compatibilidade.html">Compatibilidade</a>'
-      + '<a href="LICENSE">Licença</a>'
-      + '<a href="source.tar.gz">Codigo-fonte</a>'
-      + '<a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">GitHub original</a></p>';
+    credit.innerHTML = '<summary>Credits &amp; help</summary>'
+      + '<p>Fiefdom is an open-source game by halvar20000, imported with no gameplay changes. '
+      + 'The original lobby has no private rooms or invites. '
+      + 'Play on Mac has not been verified yet.</p>'
+      + '<p><a href="compatibilidade.html" hreflang="pt-BR">Compatibility (Portuguese)</a>'
+      + '<a href="LICENSE">License</a>'
+      + '<a href="source.tar.gz">Source code</a>'
+      + '<a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">Original on GitHub</a></p>';
     root.appendChild(credit);
   });
 }

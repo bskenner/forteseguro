@@ -22,7 +22,9 @@
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
+import { createReadStream } from 'node:fs';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { join, normalize, extname } from 'node:path';
 import { Accounts } from './accounts.mjs';
 import { DurableStore } from './database.mjs';
@@ -72,22 +74,56 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  // Replit integration: the 3D models and unit meshes were served as
+  // application/octet-stream and never compressed.
+  '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream',
 };
-const GZIP_TYPES = new Set(['.js', '.css', '.json', '.svg', '.html']);
+// Replit integration: .glb and .bin added. A building's glTF is mostly float
+// vertex data and gzips to ~15% of its size (16 MB of models -> ~2.5 MB), which
+// on a slow link was a large part of the first load. PNG/WebP/JPEG are already
+// compressed and are left alone.
+const GZIP_TYPES = new Set(['.js', '.css', '.json', '.svg', '.html', '.glb', '.bin']);
+const gzipAsync = promisify(gzip);
+
+/**
+ * Replit integration: static files are kept in memory, already gzipped, keyed
+ * by path and invalidated by size + mtime.
+ *
+ * The original read every file from disk and gzipped it with gzipSync on EVERY
+ * request. With a few hundred asset requests per game start that blocked the
+ * event loop for each JSON/JS hit and made every other request wait behind it.
+ * Files above CACHE_MAX_BYTES (the sprite atlas, ~50-65 MB) are streamed from
+ * disk instead of being held in memory.
+ */
+const CACHE_MAX_BYTES = 8 * 1024 * 1024;
+const staticCache = new Map();
 
 /**
  * The exact cache policy the old nginx image carried, reproduced here so an
  * update never quietly serves a stale build or a stale game asset.
  */
-function cacheControl(pathname) {
+function cacheControl(pathname, search = '') {
   // Content-addressed, byte-identical sprite downloads can be reused offline
   // from the HTTP cache without thousands of revalidation requests.
   if (/\/sprites\/packed-[a-f0-9]{20}-\d+\.png$/.test(pathname)) {
     return 'public, max-age=31536000, immutable';
   }
-  if (/^\/assets\/(tiles|sprites)\//.test(pathname)) {
+  const gameAsset = /^\/assets\/(tiles|sprites|models|ground|units)\//.test(pathname);
+  // Replit integration: the client now asks for every game asset with
+  // ?v=<content hash of the asset tree> (see scripts/build.mjs), so a versioned
+  // URL can never name stale bytes and is cached for good. Before this every
+  // reload revalidated ~60 tile/ground/sprite files one round trip at a time,
+  // and the server sent no validator, so each "revalidation" was a full
+  // re-download -- a large part of the 35 s it took to load a save.
+  if (gameAsset && /(?:^|[?&])v=[^&]+/.test(search)) {
+    return 'public, max-age=31536000, immutable';
+  }
+  if (gameAsset) {
     // Fixed-name game assets: a stale copy renders the WRONG world in silence,
-    // so always revalidate however cheap the request.
+    // so always revalidate however cheap the request. (Models and units were
+    // marked immutable here before while their URLs carried no version, so a
+    // rebuilt model could never reach a browser that had the old one.)
     return 'public, max-age=0, must-revalidate';
   }
   if (pathname.startsWith('/assets/')) {
@@ -197,43 +233,81 @@ function clientIp(req) {
   return req.socket.remoteAddress || '?';
 }
 
-async function serveStatic(req, res, pathname) {
+async function serveStatic(req, res, pathname, search = '') {
   // The path actually served, with a trailing slash resolved to index.html, so
   // the MIME type and cache policy below key off the real file rather than "/".
   let servePath = pathname.endsWith('/') ? `${pathname}index.html` : pathname;
   // Resolve within STATIC_DIR only -- normalize collapses any ../ climb, and a
   // path that still escapes the root is refused rather than served.
-  const full = normalize(join(STATIC_DIR, decodeURIComponent(servePath)));
+  let full = normalize(join(STATIC_DIR, decodeURIComponent(servePath)));
   if (!full.startsWith(normalize(STATIC_DIR))) { send(res, 403, 'forbidden'); return; }
 
-  let data;
+  let info;
   try {
-    const s = await stat(full);
-    if (s.isDirectory()) throw new Error('is dir');
-    data = await readFile(full);
+    info = await stat(full);
+    if (info.isDirectory()) throw new Error('is dir');
   } catch {
     // SPA fallback: any unknown non-file path is the client router's to handle,
     // so hand back index.html -- EXCEPT /api, which must 404 as JSON so the
     // client can tell "no backend here" from "the app shell".
     if (pathname.startsWith('/api/')) { sendJson(res, 404, { ok: false, error: 'not found' }); return; }
-    try { data = await readFile(join(STATIC_DIR, 'index.html')); servePath = '/index.html'; }
-    catch { send(res, 404, 'not found'); return; }
+    // Replit integration: a missing game asset is a 404, not the app shell.
+    // The unit loader probes optional animation files with `r.ok`; answering
+    // those with index.html (HTTP 200) made it download and then reject them.
+    if (pathname.startsWith('/assets/')) { send(res, 404, 'not found'); return; }
+    try {
+      full = join(STATIC_DIR, 'index.html');
+      info = await stat(full);
+      servePath = '/index.html';
+    } catch { send(res, 404, 'not found'); return; }
   }
 
   const ext = extname(servePath).toLowerCase();
+  // A weak validator from size and mtime: cheap, and enough to turn every
+  // revalidation of an unchanged file into a header-only 304.
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': cacheControl(servePath),
+    'Cache-Control': cacheControl(servePath, search),
+    ETag: etag,
+    'Last-Modified': info.mtime.toUTCString(),
   };
-  // Gzip the compressible text types; the sprite PNGs gain nothing and are left
-  // alone. Encoded per request -- simple, and these files are small or cached
-  // hard by the browser after the first hit anyway.
-  if (GZIP_TYPES.has(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-    data = gzipSync(data);
-    headers['Content-Encoding'] = 'gzip';
-    headers['Vary'] = 'Accept-Encoding';
+  if (GZIP_TYPES.has(ext)) headers.Vary = 'Accept-Encoding';
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
   }
-  send(res, 200, data, headers);
+
+  // Big files (the sprite atlas) are streamed, uncompressed: they are PNG.
+  if (info.size > CACHE_MAX_BYTES) {
+    headers['Content-Length'] = info.size;
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(full).on('error', () => res.destroy()).pipe(res);
+    return;
+  }
+
+  let entry = staticCache.get(full);
+  if (!entry || entry.etag !== etag) {
+    const raw = await readFile(full);
+    entry = { etag, raw, gz: null };
+    // Compress once per file version, off the event loop, and keep it only if
+    // it actually saves something.
+    if (GZIP_TYPES.has(ext)) {
+      const gz = await gzipAsync(raw);
+      if (gz.length < raw.length * 0.9) entry.gz = gz;
+    }
+    staticCache.set(full, entry);
+  }
+  let data = entry.raw;
+  if (entry.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    data = entry.gz;
+    headers['Content-Encoding'] = 'gzip';
+  }
+  headers['Content-Length'] = data.length;
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : data);
 }
 
 // --- request routing --------------------------------------------------------
@@ -350,7 +424,7 @@ const server = createServer(async (req, res) => {
       send(res, 405, 'method not allowed');
       return;
     }
-    await serveStatic(req, res, p);
+    await serveStatic(req, res, p, url.search);
   } catch (err) {
     console.error('[req]', err.message);
     if (!res.headersSent) send(res, 500, 'server error');

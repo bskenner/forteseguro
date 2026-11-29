@@ -113,6 +113,30 @@ export class IsoCamera {
     this.apply();
   }
 
+  /**
+   * Replit integration: put the view back exactly as a save recorded it --
+   * where it looked, how far out, from which side -- with no glide.
+   * Anything missing or not a finite number is left as it is, and the zoom is
+   * held inside the level table's range, so a hand-edited or corrupt save
+   * cannot put the camera somewhere it could never otherwise be.
+   */
+  restoreView(v: { x?: number; y?: number; z?: number; zoom?: number; az?: number }): void {
+    const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+    if (ok(v.x)) this.target.x = v.x;
+    if (ok(v.y)) this.target.y = v.y;
+    if (ok(v.z)) this.target.z = v.z;
+    if (ok(v.zoom)) {
+      const lo = ZOOM_LEVELS[0], hi = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+      this.targetZoom = Math.min(hi, Math.max(lo, v.zoom));
+    }
+    if (ok(v.az)) {
+      this.targetAz = v.az;
+      this.azimuthDeg = v.az;
+      this.normaliseAz();
+    }
+    this.settle();
+  }
+
   setViewport(width: number, height: number): void {
     this.viewW = Math.max(1, width);
     this.viewH = Math.max(1, height);

@@ -11,6 +11,9 @@ export default defineConfig({
   define: {
     __BUILD_ID__: JSON.stringify('8bb66ce-replit-packed-sprites'),
     __SPRITE_BUNDLE__: 'true',
+    // Content hash of the asset tree, set by scripts/build.mjs; the build id
+    // above is a fixed label and would never bust a cached asset.
+    __ASSET_VERSION__: JSON.stringify(process.env.FIEFDOM_ASSET_VERSION || ''),
     __VERSION__: JSON.stringify(pkg.version),
   },
   build: {

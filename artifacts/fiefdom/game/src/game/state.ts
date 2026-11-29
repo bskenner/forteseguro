@@ -91,7 +91,25 @@ export interface Notice {
    * wants to be shown either way.
    */
   where?: { x: number; z: number };
+  /**
+   * Replit integration: when it was shown, in REAL milliseconds
+   * (performance.now). Notices used to live 6 seconds of GAME time, so with
+   * the game paused or running slow they stayed up for minutes and piled up.
+   */
+  shownAt: number;
+  /** When it first appeared; a repeat can keep it up, but not for ever. */
+  firstAt: number;
+  /** How many times it has been said while on screen (shown as ×N). */
+  count: number;
 }
+
+/** Replit integration: how long a notice stays up, in real milliseconds. */
+export const NOTICE_LIFE_MS: Record<Notice['kind'], number> = { info: 4000, warn: 5500 };
+/** A notice repeated over and over is kept up at most this long. */
+const NOTICE_MAX_LIFE_MS = 10000;
+/** The same words are not spoken aloud again sooner than this. */
+const NOTICE_REPEAT_SOUND_MS = 12000;
+const realNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /** The middle of a building's footprint, for a notice that is about it. */
 export function siteOf(b: PlacedBuilding): { x: number; z: number } {
@@ -253,12 +271,36 @@ export class GameState {
 
   notify(text: string, kind: Notice['kind'] = 'info',
          where?: { x: number; z: number }): void {
-    const last = this.notices[this.notices.length - 1];
-    if (last && last.text === text && this.elapsed - last.at < 12) return;
-    this.notices.push({ text, at: this.elapsed, kind, id: this.nextNoticeId++, where });
+    // Replit integration: dedupe against EVERY notice still on screen, not
+    // just the newest, so "Not enough wood" clicked five times is one notice
+    // marked ×5 rather than a stack. The repeat is moved to the bottom and
+    // kept up (within NOTICE_MAX_LIFE_MS) but makes no second sound.
+    const now = realNow();
+    const same = this.notices.find(n => n.text === text && n.kind === kind
+      && now - n.shownAt < NOTICE_LIFE_MS[n.kind]);
+    if (same) {
+      same.count++;
+      same.at = this.elapsed;
+      if (now - same.firstAt < NOTICE_MAX_LIFE_MS) same.shownAt = now;
+      if (where) same.where = where;
+      this.notices.splice(this.notices.indexOf(same), 1);
+      this.notices.push(same);
+      return;
+    }
+    this.notices.push({
+      text, at: this.elapsed, kind, id: this.nextNoticeId++, where,
+      shownAt: now, firstAt: now, count: 1,
+    });
     if (this.notices.length > 6) this.notices.shift();
+    // The sound (and the spoken line) is throttled per text, as the old
+    // 12-second "same as the last one" rule did.
+    const spoke = this.spokenAt.get(text);
+    if (spoke !== undefined && now - spoke < NOTICE_REPEAT_SOUND_MS) return;
+    this.spokenAt.set(text, now);
+    if (this.spokenAt.size > 64) this.spokenAt.clear();
     this.onNotice(text, kind);
   }
+  private spokenAt = new Map<string, number>();
 
   get housing(): number {
     return this.buildings.reduce((n, b) => n + (b.def.housing ?? 0), 0);

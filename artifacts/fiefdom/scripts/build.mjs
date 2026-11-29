@@ -1,6 +1,8 @@
 // Replit integration, AGPL-3.0-only. The game itself is imported unchanged
 // except for URL prefixes and source/help links documented in IMPORT.md.
-import { mkdir, access, cp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, access, cp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { build } from 'vite';
@@ -39,6 +41,29 @@ if (!cached) {
   await rm(archive, { force: true });
 }
 await bundleSprites(`${cache}/public/assets/sprites`);
+
+// Replit integration: one content hash over the whole game asset tree, handed
+// to the client as __ASSET_VERSION__ and appended to every asset URL as ?v=.
+// The server caches versioned asset URLs for good (see cacheControl in
+// game/docker/server.mjs), so a reload -- which is how a save is loaded --
+// hits the browser cache instead of revalidating ~60 files one round trip at
+// a time; and a rebuilt asset changes the hash, so nothing stale survives.
+async function hashTree(root) {
+  const digest = createHash('sha256');
+  const walk = async dir => {
+    const items = (await readdir(dir, { withFileTypes: true }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const item of items) {
+      const path = join(dir, item.name);
+      if (item.isDirectory()) await walk(path);
+      else digest.update(relative(root, path)).update('\0').update(await readFile(path));
+    }
+  };
+  await walk(root);
+  return digest.digest('hex').slice(0, 16);
+}
+process.env.FIEFDOM_ASSET_VERSION = await hashTree(`${cache}/public/assets`);
+console.log(`[assets] version ${process.env.FIEFDOM_ASSET_VERSION}`);
 run('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json', '--noEmit']);
 await build({ configFile: `${dir}vite.config.ts` });
 await cp(`${dir}game/LICENSE`, `${dir}dist/public/LICENSE`);

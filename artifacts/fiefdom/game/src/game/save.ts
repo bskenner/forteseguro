@@ -126,6 +126,14 @@ export interface SaveGame {
   difficulty?: 'easy' | 'normal' | 'heavy';
   /** The season in force and when the next is due. Absent on older saves. */
   fortune?: SavedFortune;
+  /**
+   * Replit integration: the game speed, an index into SPEED_LEVELS. Absent on
+   * older saves (they load at Normal, as before). Optional rather than a
+   * version bump, so a save from before this field still loads unchanged.
+   */
+  speed?: number;
+  /** Where the camera was looking, its zoom and azimuth. Absent on older saves. */
+  camera?: { x: number; y: number; z: number; zoom: number; az: number };
 }
 
 export interface SlotInfo {

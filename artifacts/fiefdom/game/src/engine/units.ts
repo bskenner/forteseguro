@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Lighting } from './lighting';
+import { ASSET_QUERY } from './assets';
 
 /**
  * The human units as animated meshes.
@@ -47,15 +48,18 @@ interface BodyMeta {
 export class UnitLibrary {
   readonly bodies = new Map<string, UnitBody>();
 
-  static async load(base: string): Promise<UnitLibrary> {
+  static async load(base: string,
+                    onProgress?: (done: number, total: number) => void): Promise<UnitLibrary> {
     const lib = new UnitLibrary();
-    const { bodies } = await fetch(`${base}/units.json`).then(r => r.json()) as { bodies: string[] };
+    const { bodies } = await fetch(`${base}/units.json${ASSET_QUERY}`).then(r => r.json()) as { bodies: string[] };
+    let done = 0;
     await Promise.all(bodies.map(async name => {
       try {
         lib.bodies.set(name, await UnitLibrary.loadBody(base, name));
       } catch (e) {
         console.warn(`[units] ${name}: ${(e as Error).message}`);
       }
+      onProgress?.(++done, bodies.length);
     }));
     return lib;
   }
@@ -63,24 +67,30 @@ export class UnitLibrary {
   has(name: string): boolean { return this.bodies.has(name); }
 
   private static async loadBody(base: string, name: string): Promise<UnitBody> {
-    const meta = await fetch(`${base}/${name}.json`).then(r => r.json()) as BodyMeta;
+    const meta = await fetch(`${base}/${name}.json${ASSET_QUERY}`).then(r => r.json()) as BodyMeta;
     // The Mixamo motion is generated locally and never committed (see
     // docs/THIRD-PARTY.md), so a public clone may not have it. Then its
     // clips are simply absent from the table and the draw loop falls back
     // to the sprites for them; the 0 A.D. clips still play.
     const optional = (url: string) => fetch(url).then(r => r.ok ? r.arrayBuffer() : new ArrayBuffer(0));
-    const [mesh, mixamo, zeroad] = await Promise.all([
-      fetch(`${base}/${name}.bin`).then(r => r.arrayBuffer()),
-      meta.frames.mixamo > 0 ? optional(`${base}/${name}.anim.bin`) : Promise.resolve(new ArrayBuffer(0)),
-      meta.frames['0ad'] > 0 ? optional(`${base}/0ad/${name}.anim.bin`) : Promise.resolve(new ArrayBuffer(0)),
-    ]);
     const width0 = meta.bones * 3 * 4 * 4;    // bytes per frame
+    // Replit integration: ask for the Mixamo motion FIRST. Without it the
+    // body is rejected below, and the old code had already downloaded its
+    // mesh and its 0 A.D. motion in parallel by then -- ~700 KB per body, ~11
+    // MB across the sixteen, thrown away on every load of a build (like this
+    // one) that ships no Mixamo files.
+    const mixamo = meta.frames.mixamo > 0
+      ? await optional(`${base}/${name}.anim.bin${ASSET_QUERY}`) : new ArrayBuffer(0);
     const haveMixamo = mixamo.byteLength === meta.frames.mixamo * width0;
-    const have0ad = zeroad.byteLength === meta.frames['0ad'] * width0;
     // Without the Mixamo half a body has no idle or walk, and a man who is a
     // mesh while chopping and a sprite while walking is worse than a sprite.
     // So the whole body steps aside for its sprites.
     if (!haveMixamo) throw new Error('no Mixamo motion on this build; drawn as sprites');
+    const [mesh, zeroad] = await Promise.all([
+      fetch(`${base}/${name}.bin${ASSET_QUERY}`).then(r => r.arrayBuffer()),
+      meta.frames['0ad'] > 0 ? optional(`${base}/0ad/${name}.anim.bin${ASSET_QUERY}`) : Promise.resolve(new ArrayBuffer(0)),
+    ]);
+    const have0ad = zeroad.byteLength === meta.frames['0ad'] * width0;
     const framesMixamo = meta.frames.mixamo;
     const frames0ad = have0ad ? meta.frames['0ad'] : 0;
 
