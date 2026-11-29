@@ -27,6 +27,7 @@ import { Placement, type PlacementWorld } from './game/placement';
 import { Hud } from './ui/hud';
 import { showMenu } from './ui/menu';
 import { createLoadingBar } from './ui/loadingBar';
+import { GraphicsQuality, GRAPHICS_EVENT, type GraphicsMode } from './engine/quality';
 import { showEditor } from './ui/editor';
 import { applyCustomMap, hashVariant, type CustomMap } from './game/custom';
 import { manableTiles } from './game/access';
@@ -353,6 +354,31 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   if (unitBatch) scene.add(unitBatch.group);
   // And the ground lit by the same sun, from unlit tiles.
   if (ground && lighting) terrain.setGround(ground, lighting, tiles.index.variants, tiles.meanOf);
+
+  // Replit integration: graphics quality (engine/quality.ts) -- the pixel
+  // ratio, chosen by the setting or, on Auto, by the measured frame rate,
+  // and the shadow map's size and filtering for the Low setting.
+  const fullShadowSize = isPhoneUi() ? 1024 : 2048;
+  const quality = new GraphicsQuality(renderer, full => {
+    if (!lighting) return;
+    const size = full ? fullShadowSize : fullShadowSize / 2;
+    const type = full ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const sh = lighting.sun.shadow;
+    if (sh.mapSize.x === size && renderer.shadowMap.type === type) return;
+    sh.mapSize.set(size, size);
+    sh.map?.dispose();
+    sh.map = null;               // re-made at the new size on the next render
+    renderer.shadowMap.type = type;
+    // The filter is compiled into every lit material's shader.
+    scene.traverse(o => {
+      const m = (o as THREE.Mesh).material;
+      if (m) for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
+    });
+    renderer.shadowMap.needsUpdate = true;
+  });
+  window.addEventListener(GRAPHICS_EVENT, e => {
+    quality.setMode((e as CustomEvent<GraphicsMode>).detail);
+  });
 
   // --- occupancy ----------------------------------------------------------
   // Two grids, kept in step. `occupied` decides where you may BUILD;
@@ -4922,6 +4948,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
   function frame() {
     const now = performance.now();
+    quality.frame(now, now - last);
     // Clamp AND discard while paused, so a menu left open for two minutes does
     // not resume by fast-forwarding the settlement through two minutes of
     // starvation the moment it closes.
@@ -6184,6 +6211,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     snapshot, applySave, openPause,
     /** What the shadow map was last drawn for (see drawScene), for tests. */
     shadowSig: () => shadowSig,
+    /** Graphics quality: mode, and the resolution auto has settled on. */
+    quality: () => ({ mode: quality.mode, scale: quality.scale, pixelRatio: renderer.getPixelRatio() }),
     isPaused: () => paused,
     /** The season in force, or null. `fortunes.update` runs it. */
     fortunes,

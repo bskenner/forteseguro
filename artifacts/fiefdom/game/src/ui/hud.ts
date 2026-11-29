@@ -10,6 +10,7 @@ import {
 } from '../game/defs';
 import type { GameState } from '../game/state';
 import { NOTICE_LIFE_MS } from '../game/state';
+import { readGraphicsMode, GRAPHICS_MODES, GRAPHICS_EVENT, type GraphicsMode } from '../engine/quality';
 import type { Placement } from '../game/placement';
 import type { Audio } from '../engine/audio';
 
@@ -1492,6 +1493,30 @@ export class Hud {
       };
       es.appendChild(esBtn);
       syncEs();
+    }
+
+    // Replit integration: graphics quality (engine/quality.ts). Auto lowers
+    // the 3D view's resolution only when the frame rate needs it; Low also
+    // uses a smaller, hard-edged shadow map; High never changes anything.
+    {
+      const gq = this.el('div', this.controls, 'seg');
+      const gqBtn = document.createElement('button');
+      let mode = readGraphicsMode();
+      const names: Record<GraphicsMode, string> = { auto: 'Auto', high: 'High', low: 'Low' };
+      const syncGq = () => {
+        gqBtn.textContent = `Graphics: ${names[mode]}`;
+        gqBtn.title = mode === 'auto'
+          ? 'Auto: draws the world at a lower resolution when the frame rate drops, and back up when it recovers'
+          : mode === 'high' ? 'High: full resolution and soft shadows, always'
+          : 'Low: 1x resolution and simpler shadows, for slower computers';
+      };
+      gqBtn.onclick = () => {
+        mode = GRAPHICS_MODES[(GRAPHICS_MODES.indexOf(mode) + 1) % GRAPHICS_MODES.length];
+        window.dispatchEvent(new CustomEvent(GRAPHICS_EVENT, { detail: mode }));
+        syncGq();
+      };
+      gq.appendChild(gqBtn);
+      syncGq();
     }
 
     // Soldier controls belong here, not only in the Barracks view. Box select
