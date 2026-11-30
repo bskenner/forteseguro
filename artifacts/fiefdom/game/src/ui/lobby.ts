@@ -533,6 +533,7 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
     });
 
     root.querySelector<HTMLButtonElement>('#lb-back')!.onclick = () => {
+      clearInviteQuery();
       if (match) net.send({ t: 'leave' });
       net.close();
       finish(null);

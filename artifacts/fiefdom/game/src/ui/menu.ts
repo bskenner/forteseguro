@@ -25,6 +25,10 @@ function escapeHtml(s: string): string {
  * What the player chose. The menu can send you to the editor as well as into
  * a game, so it cannot just resolve with a map.
  */
+
+/** Whether this page has already followed its ?invite= link into the lobby. */
+let inviteFollowed = false;
+
 export type MenuChoice =
   | { kind: 'play'; map: MapDef; setup: LordSetup }
   | { kind: 'edit'; edit: CustomMap | null }
@@ -322,6 +326,14 @@ export function showMenu(): Promise<MenuChoice> {
       mpBtn.textContent = resumableMatchId() ? 'RESUME MULTIPLAYER →' : 'MULTIPLAYER →';
       mpBtn.onclick = () => { leave(); resolve({ kind: 'multiplayer' }); };
       acts.appendChild(mpBtn);
+      // Replit integration: an invitation link goes straight to the room. The
+      // lobby reads the token from the address and joins with it (signing in
+      // first if need be). Once per page, so backing out of a failed join
+      // lands on the title screen instead of bouncing back into the lobby.
+      if (!inviteFollowed && new URLSearchParams(location.search).get('invite')) {
+        inviteFollowed = true;
+        mpBtn.click();
+      }
     });
 
     // Saved games, if there are any. Hidden entirely when there are none --
