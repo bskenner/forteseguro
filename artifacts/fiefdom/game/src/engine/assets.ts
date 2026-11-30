@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AssetLoadError, fetchBytes, fetchJson } from './fetchRetry';
 
 /**
  * Cache-buster for every asset URL.
@@ -68,7 +69,7 @@ export function meanLinear(px: Uint8Array | Uint8ClampedArray, offset = 0, count
   return [r / count, g / count, b / count];
 }
 
-const IMAGE_RETRY_DELAYS = [300, 900];
+const IMAGE_RETRY_DELAYS = [600, 2000];
 
 /**
  * `fraction` (0..1) is how far the sprite stage has got, for a progress bar.
@@ -82,40 +83,32 @@ async function loadSpriteBundle(
   base: string, width: number, height: number, contexts: CanvasRenderingContext2D[],
   total: number, progress?: SpriteProgress,
 ) {
-  const response = await fetch(`${base}/packed.json${V}`);
-  if (!response.ok) throw new Error(`sprite bundle manifest: HTTP ${response.status}`);
-  const meta = await response.json() as {
+  // Replit integration: through fetchRetry, so a stalled or dropped download
+  // is retried and then reported with its URL rather than hanging the veil.
+  const meta = await fetchJson<{
     version: number; width: number; height: number; count: number; pages: string[];
-  };
+  }>(`${base}/packed.json${V}`);
   if (meta.version !== 2 || meta.width !== width || meta.height !== height || meta.count !== total
       || !Array.isArray(meta.pages) || meta.pages.length !== contexts.length
       || !meta.pages.every(file => /^packed-[a-f0-9]{20}-\d+\.png$/.test(file))) {
     throw new Error('sprite atlas does not match metadata; rebuild the game');
   }
   for (let p = 0; p < meta.pages.length; p++) {
-    const download = await fetch(`${base}/${meta.pages[p]}`);
-    if (!download.ok || !download.body) throw new Error(`sprite atlas download: HTTP ${download.status}`);
-    const size = Number(download.headers.get('content-length'));
-    const reader = download.body.getReader();
-    const chunks: BlobPart[] = [];
-    let received = 0, reported = -1;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      chunks.push(value as Uint8Array<ArrayBuffer>);
-      const mb = Math.floor(received / 1048576);
-      if (mb !== reported) {
+    let reported = -1;
+    const bytes = await fetchBytes(`${base}/${meta.pages[p]}`, {
+      onProgress: (received, size) => {
+        const mb = Math.floor(received / 1048576);
+        if (mb === reported) return;
         reported = mb;
         const expected = size > 0 ? `/${Math.ceil(size / 1048576)}` : '';
         // Downloading is ~90% of this stage; decoding the page is the rest.
         const within = size > 0 ? Math.min(1, received / size) : 0;
         progress?.(0, total, `downloading sprites ${mb}${expected} MB…`,
           ((p + within) / meta.pages.length) * 0.9);
-      }
-    }
+      },
+    });
     progress?.(0, total, 'preparing sprite atlas…', ((p + 1) / meta.pages.length) * 0.9);
-    const png = new Blob(chunks, { type: 'image/png' });
+    const png = new Blob([bytes], { type: 'image/png' });
     let image: ImageBitmap | HTMLImageElement;
     if (typeof createImageBitmap === 'function') image = await createImageBitmap(png);
     else {
@@ -134,11 +127,21 @@ async function loadSpriteBundle(
   }
 }
 
+/** An image request that never answers is given up on after this long. */
+const IMAGE_TIMEOUT_MS = 45_000;
+
 function loadImageOnce(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`failed to load ${url}`));
+    // Replit integration: an image whose connection stalls would otherwise
+    // keep the loading veil up forever; this turns it into a retry.
+    const timer = setTimeout(() => {
+      img.onload = img.onerror = null;
+      img.src = '';
+      reject(new Error('timed out'));
+    }, IMAGE_TIMEOUT_MS);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error('network or decode error')); };
     img.src = url;
   });
 }
@@ -155,9 +158,9 @@ export async function loadImage(url: string): Promise<HTMLImageElement> {
       : `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}`;
     try {
       return await loadImageOnce(requestUrl);
-    } catch {
+    } catch (e) {
       if (attempt >= IMAGE_RETRY_DELAYS.length) {
-        throw new Error(`failed to load ${url} after ${attempt + 1} attempts`);
+        throw new AssetLoadError(url, `${(e as Error).message}; tried ${attempt + 1} times`);
       }
       await new Promise(resolve => setTimeout(resolve, IMAGE_RETRY_DELAYS[attempt]));
     }
@@ -185,7 +188,7 @@ export async function loadTileArray(base: string): Promise<{
   /** Mean linear colour of each type's tiles, all variants together. */
   meanOf: (type: string) => [number, number, number];
 }> {
-  const index: TileIndex = await fetch(`${base}/tiles.json${V}`).then(r => r.json());
+  const index: TileIndex = await fetchJson<TileIndex>(`${base}/tiles.json${V}`);
   const { tilePx, variants, types } = index;
   const depth = types.length * variants;
 
@@ -258,8 +261,8 @@ export interface GroundArrays {
  * the same sun the buildings get.
  */
 export async function loadGroundArrays(base: string): Promise<GroundArrays> {
-  const index = await fetch(`${base}/ground.json${V}`).then(r => r.json()) as
-    { types: string[]; span: number; px: number; pxNormal?: number };
+  const index = await fetchJson<
+    { types: string[]; span: number; px: number; pxNormal?: number }>(`${base}/ground.json${V}`);
   const { types, span } = index;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -491,7 +494,7 @@ async function packFrames(
 export async function buildSpriteAtlas(
   base: string, metaFile: string,
 ): Promise<BuildingAtlas> {
-  const meta: SpriteMetaEntry[] = await fetch(`${base}/${metaFile}${V}`).then(r => r.json());
+  const meta = await fetchJson<SpriteMetaEntry[]>(`${base}/${metaFile}${V}`);
   const footprints: Record<string, [number, number]> = {};
   const entries: PackEntry[] = meta.map(m => {
     footprints[m.name] = m.footprint;
@@ -523,12 +526,12 @@ export async function buildCombinedAtlas(
   base: string, onProgress?: SpriteProgress,
 ): Promise<CombinedAtlas> {
   const [bMeta, uMeta] = await Promise.all([
-    fetch(`${base}/buildings.json${V}`).then(r => r.json()) as Promise<SpriteMetaEntry[]>,
-    fetch(`${base}/units.json${V}`).then(r => r.json()) as Promise<{
+    fetchJson<SpriteMetaEntry[]>(`${base}/buildings.json${V}`),
+    fetchJson<{
       directions: number;
       clips: Record<string, ClipMeta>;
       sprites: UnitMetaEntry[];
-    }>,
+    }>(`${base}/units.json${V}`),
   ]);
 
   const footprints: Record<string, [number, number]> = {};
@@ -572,7 +575,7 @@ export async function buildUnitAtlas(base: string, metaFile = 'units.json'): Pro
     directions: number;
     clips: Record<string, ClipMeta>;
     sprites: UnitMetaEntry[];
-  } = await fetch(`${base}/${metaFile}${V}`).then(r => r.json());
+  } = await fetchJson(`${base}/${metaFile}${V}`);
 
   const entries: PackEntry[] = meta.sprites.map(m => ({
     key: `${m.clip}_${m.direction}_${m.frame}`, file: `${m.name}.png`,

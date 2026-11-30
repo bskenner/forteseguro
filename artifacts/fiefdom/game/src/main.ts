@@ -57,6 +57,7 @@ import { net } from './net/socket';
 import { clearMatchResume, readMatchResume, saveMatchResume } from './net/resume';
 import { accountScreen } from './ui/account';
 import { showMatchChat } from './ui/gamechat';
+import { showLoadError } from './ui/loadError';
 import { toggleFullscreen, onFullscreenChange } from './ui/fullscreen';
 import type { Soldier } from './game/army';
 import type { NetBuilding, NetSoldier } from './net/protocol';
@@ -6394,6 +6395,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   }
 })()
   .catch(err => {
-  document.getElementById('loading')!.textContent = `error: ${err.message}`;
+  // Replit integration: a clear message, the file that failed, and Retry.
+  showLoadError(err);
   console.error(err);
 });

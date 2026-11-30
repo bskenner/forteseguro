@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ASSET_QUERY } from './assets';
+import { fetchJson, fetchOptionalBytes } from './fetchRetry';
 
 /**
  * The static world as real meshes.
@@ -63,8 +64,8 @@ export class ModelLibrary {
     // Replit integration: every URL carries the asset version (?v=), so the
     // server can let the browser cache it for good -- see ASSET_QUERY.
     const [manifest, specs] = await Promise.all([
-      fetch(`${base}/models.json${ASSET_QUERY}`).then(r => r.json()) as Promise<ModelManifest>,
-      fetch(`${base}/materials.json${ASSET_QUERY}`).then(r => r.json()) as Promise<Record<string, MaterialSpec>>,
+      fetchJson<ModelManifest>(`${base}/models.json${ASSET_QUERY}`),
+      fetchJson<Record<string, MaterialSpec>>(`${base}/materials.json${ASSET_QUERY}`),
     ]);
     const textures = lib.buildMaterials(base, specs, anisotropy);
 
@@ -81,8 +82,15 @@ export class ModelLibrary {
       for (;;) {
         const name = queue.shift();
         if (!name) return;
+        // Replit integration: downloaded through fetchRetry (retries, then a
+        // clear error naming the file) and only then parsed. A model this
+        // build does not ship (404) or cannot parse is still just "missing",
+        // as before; a download that keeps failing stops the load instead of
+        // silently leaving holes in the world.
+        const bytes = await fetchOptionalBytes(`${base}/${name}.glb${ASSET_QUERY}`);
         try {
-          const gltf = await loader.loadAsync(`${base}/${name}.glb${ASSET_QUERY}`);
+          if (!bytes) throw new Error('not in this build');
+          const gltf = await loader.parseAsync(bytes, `${base}/`);
           lib.adopt(name, gltf, manifest[name].footprint);
         } catch {
           lib.missing.push(name);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Lighting } from './lighting';
 import { ASSET_QUERY } from './assets';
+import { AssetLoadError, fetchBytes, fetchJson, fetchOptionalBytes } from './fetchRetry';
 
 /**
  * The human units as animated meshes.
@@ -51,12 +52,15 @@ export class UnitLibrary {
   static async load(base: string,
                     onProgress?: (done: number, total: number) => void): Promise<UnitLibrary> {
     const lib = new UnitLibrary();
-    const { bodies } = await fetch(`${base}/units.json${ASSET_QUERY}`).then(r => r.json()) as { bodies: string[] };
+    const { bodies } = await fetchJson<{ bodies: string[] }>(`${base}/units.json${ASSET_QUERY}`);
     let done = 0;
     await Promise.all(bodies.map(async name => {
       try {
         lib.bodies.set(name, await UnitLibrary.loadBody(base, name));
       } catch (e) {
+        // A download that failed after its retries is the network, not this
+        // build lacking a body: stop and say so rather than load half a game.
+        if (e instanceof AssetLoadError) throw e;
         console.warn(`[units] ${name}: ${(e as Error).message}`);
       }
       onProgress?.(++done, bodies.length);
@@ -67,12 +71,12 @@ export class UnitLibrary {
   has(name: string): boolean { return this.bodies.has(name); }
 
   private static async loadBody(base: string, name: string): Promise<UnitBody> {
-    const meta = await fetch(`${base}/${name}.json${ASSET_QUERY}`).then(r => r.json()) as BodyMeta;
+    const meta = await fetchJson<BodyMeta>(`${base}/${name}.json${ASSET_QUERY}`);
     // The Mixamo motion is generated locally and never committed (see
     // docs/THIRD-PARTY.md), so a public clone may not have it. Then its
     // clips are simply absent from the table and the draw loop falls back
     // to the sprites for them; the 0 A.D. clips still play.
-    const optional = (url: string) => fetch(url).then(r => r.ok ? r.arrayBuffer() : new ArrayBuffer(0));
+    const optional = async (url: string) => (await fetchOptionalBytes(url)) ?? new ArrayBuffer(0);
     const width0 = meta.bones * 3 * 4 * 4;    // bytes per frame
     // Replit integration: ask for the Mixamo motion FIRST. Without it the
     // body is rejected below, and the old code had already downloaded its
@@ -87,7 +91,7 @@ export class UnitLibrary {
     // So the whole body steps aside for its sprites.
     if (!haveMixamo) throw new Error('no Mixamo motion on this build; drawn as sprites');
     const [mesh, zeroad] = await Promise.all([
-      fetch(`${base}/${name}.bin${ASSET_QUERY}`).then(r => r.arrayBuffer()),
+      fetchBytes(`${base}/${name}.bin${ASSET_QUERY}`),
       meta.frames['0ad'] > 0 ? optional(`${base}/0ad/${name}.anim.bin${ASSET_QUERY}`) : Promise.resolve(new ArrayBuffer(0)),
     ]);
     const have0ad = zeroad.byteLength === meta.frames['0ad'] * width0;
