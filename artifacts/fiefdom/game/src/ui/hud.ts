@@ -10,9 +10,10 @@ import {
 } from '../game/defs';
 import type { GameState } from '../game/state';
 import { NOTICE_LIFE_MS } from '../game/state';
-import { readGraphicsMode, GRAPHICS_MODES, GRAPHICS_EVENT, type GraphicsMode } from '../engine/quality';
+import { readGraphicsMode, GRAPHICS_MODES, GRAPHICS_EVENT } from '../engine/quality';
 import type { Placement } from '../game/placement';
 import type { Audio } from '../engine/audio';
+import { t as tr, LOCALE_EVENT } from '../i18n';
 
 /**
  * A good's name for a COUNT of it: "1 bow", "2 bows".
@@ -689,7 +690,8 @@ export class Hud {
     this.buildControls();
 
     this.pausedBanner = this.el('div', this.root, '', 'paused');
-    this.el('span', this.pausedBanner).textContent = 'Paused';
+    this.el('span', this.pausedBanner).textContent = tr('hud.paused');
+    window.addEventListener(LOCALE_EVENT, () => this.refreshLocale());
 
     this.notices = document.createElement('div');
     this.notices.id = 'notices';
@@ -941,7 +943,7 @@ export class Hud {
 
     if (!enough) {
       const p = this.el('div', box, 'cempty');
-      p.textContent = 'Not enough history yet — give it a minute of play.';
+      p.textContent = tr('hud.noHistory');
     } else {
       box.insertAdjacentHTML('beforeend', this.chartSvg(data, spec.fill, spec.zero));
     }
@@ -1064,8 +1066,8 @@ export class Hud {
     // put buildings down rather than buried under one heading of them.
     const dem = document.createElement('button');
     dem.className = 'demolish';
-    dem.innerHTML = '<i>X</i>Demolish';
-    dem.title = 'Pull a building down. Half its cost comes back.';
+    dem.innerHTML = `<i>X</i>${tr('hud.demolish')}`;
+    dem.title = tr('hud.demolishTitle');
     dem.onclick = () => this.setDemolish(!this.demolishing);
     this.demolishBtn = dem;
     this.buildBar.appendChild(dem);
@@ -1362,37 +1364,36 @@ export class Hud {
     // a row of buttons that quietly do nothing is worse than a row that says
     // why it cannot be used.
     this.el('div', this.controls, 'lbl').textContent =
-      this.state.speedLocked ? 'Speed — fixed in a match' : 'Speed';
+      this.state.speedLocked ? tr('hud.speedLocked') : tr('hud.speed');
     const sp = this.el('div', this.controls, 'seg');
     SPEED_LEVELS.forEach((lvl, i) => {
       const b = document.createElement('button');
       b.dataset.speed = String(i);
       b.textContent = lvl.label;
       b.title = lvl.mult
-        ? `${lvl.label} — ${lvl.mult}x speed`
-        : `${lvl.label} — the world stops, the camera does not (Space)`;
+        ? tr('hud.speedTitle', { label: lvl.label, mult: lvl.mult })
+        : tr('hud.speedPauseTitle', { label: lvl.label });
       b.onclick = () => { this.state.setSpeed(i); };
       b.disabled = this.state.speedLocked;
       sp.appendChild(b);
     });
 
-    this.el('div', this.controls, 'lbl').textContent = 'Rations';
+    this.el('div', this.controls, 'lbl').textContent = tr('hud.rations');
     const rs = this.el('div', this.controls, 'seg');
     for (const level of RATION_LEVELS) {
       const b = document.createElement('button');
       b.dataset.ration = level;
-      b.textContent = level === 'none' ? 'None'
-        : level === 'half' ? 'Half' : level === 'normal' ? 'Normal' : 'Extra';
+      b.textContent = tr(`hud.ration.${level}`);
       b.onclick = () => { this.state.rations = level as RationLevel; };
       rs.appendChild(b);
     }
 
-    this.el('div', this.controls, 'lbl').textContent = 'Taxes';
+    this.el('div', this.controls, 'lbl').textContent = tr('hud.taxes');
     const ts = this.el('div', this.controls, 'seg');
-    TAX_LEVELS.forEach((t, i) => {
+    TAX_LEVELS.forEach((_tax, i) => {
       const b = document.createElement('button');
       b.dataset.tax = String(i);
-      b.textContent = t.label.replace(' taxes', '');
+      b.textContent = tr((['tax.short.none','tax.short.low','tax.short.fair','tax.short.high'] as const)[i]);
       b.onclick = () => { this.state.taxLevel = i; };
       ts.appendChild(b);
     });
@@ -1400,13 +1401,14 @@ export class Hud {
     // Sound sits with the other standing settings rather than behind a menu:
     // it is a thing you reach for once and then leave alone, exactly like
     // rations and taxes.
-    this.el('div', this.controls, 'lbl').textContent = 'Sound';
+    this.el('div', this.controls, 'lbl').textContent = tr('hud.sound');
     const snd = this.el('div', this.controls, 'seg');
-    const VOLS: [string, number][] = [['Off', 0], ['Low', 0.35], ['Full', 0.8]];
+    const VOLS: [string, number][] = [['hud.vol.off', 0], ['hud.vol.low', 0.35], ['hud.vol.full', 0.8]];
     const vBtns: HTMLButtonElement[] = [];
     VOLS.forEach(([label, v]) => {
       const b = document.createElement('button');
-      b.textContent = label;
+      b.textContent = tr(label);
+      b.dataset.volKey = label;
       b.onclick = () => {
         this.audio?.setVolume(v);
         // A sample of what was just chosen. Setting a volume and hearing
@@ -1422,7 +1424,7 @@ export class Hud {
     spkBtn.onclick = () => {
       this.audio?.setSpeech(!this.audio.speech);
       syncSound();
-      if (this.audio?.speech) this.audio.say('Messages will be read aloud');
+      if (this.audio?.speech) this.audio.say(tr('hud.spokenEnabled'));
     };
     spk.appendChild(spkBtn);
 
@@ -1437,7 +1439,7 @@ export class Hud {
         });
       }
       vBtns.forEach((b, i) => b.classList.toggle('on', !!a && i === nearest));
-      spkBtn.textContent = a?.speech ? 'Spoken messages: on' : 'Spoken messages: off';
+      spkBtn.textContent = a?.speech ? tr('hud.spokenOn') : tr('hud.spokenOff');
       spkBtn.classList.toggle('on', !!a?.speech);
     };
     this.syncSound = syncSound;
@@ -1453,7 +1455,7 @@ export class Hud {
     // as it turned out, anything running headless.
     const hasHover = !isTouchUi();
     if (wantsFullscreen || hasHover) {
-      this.el('div', this.controls, 'lbl').textContent = 'View';
+      this.el('div', this.controls, 'lbl').textContent = tr('hud.view');
     }
 
     if (wantsFullscreen) {
@@ -1463,7 +1465,7 @@ export class Hud {
       const fs = this.el('div', this.controls, 'seg');
       const fsBtn = document.createElement('button');
       const syncFs = (on: boolean) => {
-        fsBtn.textContent = on ? 'Leave fullscreen' : 'Fullscreen';
+        fsBtn.textContent = on ? tr('hud.leaveFullscreen') : tr('hud.fullscreen');
         fsBtn.classList.toggle('on', on);
       };
       fsBtn.onclick = () => { void toggleFullscreen().then(syncFs); };
@@ -1482,7 +1484,7 @@ export class Hud {
       const esBtn = document.createElement('button');
       const syncEs = () => {
         esBtn.textContent = this.edgeScroll
-          ? 'Edge scrolling: on' : 'Edge scrolling: off';
+          ? tr('hud.edgeOn') : tr('hud.edgeOff');
         esBtn.classList.toggle('on', this.edgeScroll);
       };
       esBtn.onclick = () => {
@@ -1502,13 +1504,11 @@ export class Hud {
       const gq = this.el('div', this.controls, 'seg');
       const gqBtn = document.createElement('button');
       let mode = readGraphicsMode();
-      const names: Record<GraphicsMode, string> = { auto: 'Auto', high: 'High', low: 'Low' };
       const syncGq = () => {
-        gqBtn.textContent = `Graphics: ${names[mode]}`;
-        gqBtn.title = mode === 'auto'
-          ? 'Auto: draws the world at a lower resolution when the frame rate drops, and back up when it recovers'
-          : mode === 'high' ? 'High: full resolution and soft shadows, always'
-          : 'Low: 1x resolution and simpler shadows, for slower computers';
+        const gqNames = { auto: 'hud.graphicsAuto', high: 'hud.graphicsHigh', low: 'hud.graphicsLow' } as const;
+        gqBtn.textContent = tr('hud.graphics', { mode: tr(gqNames[mode]) });
+        gqBtn.title = mode === 'auto' ? tr('hud.gqAuto')
+          : mode === 'high' ? tr('hud.gqHigh') : tr('hud.gqLow');
       };
       gqBtn.onclick = () => {
         mode = GRAPHICS_MODES[(GRAPHICS_MODES.indexOf(mode) + 1) % GRAPHICS_MODES.length];
@@ -1525,10 +1525,10 @@ export class Hud {
     // header once the keys are in the player's fingers.
     const hd = this.el('div', this.controls, 'lbl hintbar');
     const hint = this.el('div', this.controls, 'hint');
-    hd.innerHTML = '<span>Controls</span><span class="tw">hide</span>';
+    hd.innerHTML = `<span>${tr('hud.controls')}</span><span class="tw">${tr('hud.hide')}</span>`;
     hd.onclick = () => {
       const off = hint.classList.toggle('hidden');
-      hd.querySelector('.tw')!.textContent = off ? 'show' : 'hide';
+      hd.querySelector('.tw')!.textContent = off ? tr('hud.show') : tr('hud.hide');
     };
     hint.innerHTML =
       'R / E rotate &nbsp; middle-drag or Alt-drag turn freely<br>' +
@@ -1558,7 +1558,7 @@ export class Hud {
    */
   private buildBarracks(): void {
     const panel = this.views['barracks'];
-    this.el('h4', panel).textContent = 'Recruitment';
+    this.el('h4', panel).textContent = tr('hud.recruitment');
 
     // The rally flag: where a freshly made soldier or engine walks to, instead
     // of milling about at the barracks door. Set here because this is where you
@@ -1567,13 +1567,12 @@ export class Hud {
     const rally = document.createElement('button');
     rally.className = 'tog';
     rally.style.width = '100%';
-    rally.textContent = 'Set rally point';
+    rally.textContent = tr('hud.setRally');
     rally.onclick = () => this.onSetRally();
     panel.appendChild(rally);
     const rallyHint = this.el('div', panel, 'hint');
     rallyHint.style.marginBottom = '8px';
-    rallyHint.textContent = 'New troops gather at the flag. '
-                          + 'Plant it on the map, or on the barracks to clear it.';
+    rallyHint.textContent = tr('hud.rallyHint');
 
     // One heading per recruiting BUILDING, taken from SOLDIER_ORDER's own
     // grouping rather than written out here. This used to be a single
@@ -1591,8 +1590,7 @@ export class Hud {
         this.el('h4', panel).textContent = label;
         const w2 = this.el('div', panel, 'warn');
         w2.dataset.need = t.from;
-        const l = label.toLowerCase();
-        w2.textContent = `Build ${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l} first.`;
+        w2.textContent = tr('hud.buildFirst', { building: label });
       }
       const row = this.el('div', panel, 'r');
       row.dataset.soldier = name;
@@ -1611,8 +1609,8 @@ export class Hud {
         .map(([r, n]) => `${n} ${one(r as Resource, n ?? 0)}`).join(' + ');
       price.textContent = `${t.gold}g${goods ? ' + ' + goods : ''}`;
       price.title = t.siege
-        ? 'Gold and materials, taken from the stockpile.'
-        : 'Gold, plus kit taken off the armoury rack.';
+        ? tr('hud.goldMats')
+        : tr('hud.goldKit');
       row.appendChild(price);
 
       const count = document.createElement('span');
@@ -1622,7 +1620,7 @@ export class Hud {
 
       const b = document.createElement('button');
       b.className = 'tog';
-      b.textContent = 'Recruit';
+      b.textContent = tr('hud.recruit');
       b.dataset.recruit = name;
       b.onclick = () => {
         const r = this.onRecruit(name);
@@ -1632,7 +1630,7 @@ export class Hud {
     }
 
     const foot = this.el('div', panel, 'row');
-    foot.innerHTML = '<span>Soldiers</span><b data-role="armytotal">0</b>';
+    foot.innerHTML = `<span>${tr('hud.soldiers')}</span><b data-role="armytotal">0</b>`;
     const hint = this.el('div', panel, 'hint');
     hint.innerHTML = 'Click a soldier to select · <b>Shift-drag</b> for a box ·<br>'
                    + 'Double-click to take every one of that kind · Right-click to move ·<br>'
@@ -1643,10 +1641,10 @@ export class Hud {
     this.marketPanel = this.views['market'];
     this.marketPanel.id = 'market';
     this.marketPanel.classList.add('view');
-    this.el('h4', this.marketPanel).textContent = 'Market';
+    this.el('h4', this.marketPanel).textContent = tr('hud.market');
     const warn = this.el('div', this.marketPanel, 'warn');
     warn.dataset.role = 'nomarket';
-    warn.textContent = 'Build a market to trade.';
+    warn.textContent = tr('hud.buildMarket');
 
     const head = this.el('div', this.marketPanel, 'head');
     for (const t of ['Good', 'Buy', 'below', 'Sell', 'above', '', '']) {
@@ -1670,7 +1668,7 @@ export class Hud {
       const mkToggle = (kind: 'buy' | 'sell') => {
         const b = document.createElement('button');
         b.className = `tog ${kind}`;
-        b.textContent = kind === 'buy' ? 'Buy' : 'Sell';
+        b.textContent = kind === 'buy' ? tr('hud.buy') : tr('hud.sell');
         b.dataset.tog = r;
         b.dataset.kind = kind;
         b.title = kind === 'buy'
@@ -1680,7 +1678,7 @@ export class Hud {
           const t = this.state.trade[r];
           if (kind === 'buy') t.buyOn = !t.buyOn; else t.sellOn = !t.sellOn;
           if ((t.buyOn || t.sellOn) && !this.state.hasMarket) {
-            this.state.notify('Build a market to trade', 'warn');
+            this.state.notify(tr('hud.buildMarketShort'), 'warn');
           }
         };
         return b;
@@ -1719,7 +1717,7 @@ export class Hud {
       buy.textContent = `\u25b2${price[0]}`;
       buy.title = `Buy one now for ${price[0]} gold`;
       buy.onclick = () => {
-        if (!this.state.hasMarket) { this.state.notify('Build a market to trade', 'warn'); return; }
+        if (!this.state.hasMarket) { this.state.notify(tr('hud.buildMarketShort'), 'warn'); return; }
         if (this.state.gold < price[0]) { this.state.notify('Not enough gold', 'warn'); return; }
         this.state.gold -= price[0];
         this.state.stock[r as Resource] += 1;
@@ -1730,7 +1728,7 @@ export class Hud {
       sell.textContent = `\u25bc${price[1]}`;
       sell.title = `Sell one now for ${price[1]} gold`;
       sell.onclick = () => {
-        if (!this.state.hasMarket) { this.state.notify('Build a market to trade', 'warn'); return; }
+        if (!this.state.hasMarket) { this.state.notify(tr('hud.buildMarketShort'), 'warn'); return; }
         if (this.state.stock[r as Resource] < 1) {
           this.state.notify(`No ${RESOURCE_LABELS[r]} to sell`, 'warn'); return;
         }
@@ -2025,8 +2023,8 @@ export class Hud {
     const totals = this.marketPanel.querySelector('[data-role="totals"]') as HTMLElement;
     if (totals) {
       totals.innerHTML =
-        `<span>Trade earned</span><b class="g">${Math.round(s.tradeIncome)}</b>` +
-        `<span>spent</span><b class="w">${Math.round(s.tradeSpend)}</b>`;
+        `<span>${tr('hud.tradeEarned')}</span><b class="g">${Math.round(s.tradeIncome)}</b>` +
+        `<span>${tr('hud.spent')}</span><b class="w">${Math.round(s.tradeSpend)}</b>`;
     }
 
     // --- right panel: only the visible view is rendered ----------------
@@ -2045,25 +2043,25 @@ export class Hud {
       const cover = Math.round(s.aleCoverage * 100);
       const coverCls = cover >= 90 ? 'g' : cover >= 40 ? 'n' : 'w';
       const aleBlock = s.innCapacity === 0
-        ? `<div class="fr"><span>Ale</span><b class="dim">no inn</b></div>`
+        ? `<div class="fr"><span>${tr('hud.ale')}</span><b class="dim">${tr('hud.noInn')}</b></div>`
         : `<div class="fr"><span>Drinking</span><b class="${coverCls}">${cover}%</b></div>` +
-          `<div class="fr"><span>Made / drunk</span>` +
+          `<div class="fr"><span>${tr('hud.madeDrunk')}</span>` +
           `<b>${fmt(aleMade)} / ${fmt(aleNeed)}</b></div>` +
-          `<div class="fr"><span>At the inns</span>` +
+          `<div class="fr"><span>${tr('hud.atInns')}</span>` +
           `<b class="${s.aleInInns > 0 ? 'g' : 'w'}">${s.aleInInns}</b></div>`;
 
       this.views.food.innerHTML =
-        `<h4>Food balance</h4>` +
+        `<h4>${tr('hud.foodBalance')}</h4>` +
         `<div class="food">` +
-          `<div class="fr"><span>Produced</span><b class="g">${fmt(foodMade)} / min</b></div>` +
-          `<div class="fr"><span>Eaten</span><b class="w">${fmt(foodNeed)} / min</b></div>` +
-          `<div class="fr"><span>Balance</span><b class="${netCls}">` +
-            `${foodNet > 0 ? '+' : ''}${fmt(foodNet)} / min</b></div>` +
+          `<div class="fr"><span>${tr('hud.produced')}</span><b class="g">${fmt(foodMade)} ${tr('hud.perMin')}</b></div>` +
+          `<div class="fr"><span>${tr('hud.eaten')}</span><b class="w">${fmt(foodNeed)} ${tr('hud.perMin')}</b></div>` +
+          `<div class="fr"><span>${tr('hud.balance')}</span><b class="${netCls}">` +
+            `${foodNet > 0 ? '+' : ''}${fmt(foodNet)} ${tr('hud.perMin')}</b></div>` +
           (left !== null
-            ? `<div class="fr"><span>Stores last</span><b class="w">${fmt(left)} min</b></div>`
-            : `<div class="fr"><span>Stores</span><b class="g">holding</b></div>`) +
+            ? `<div class="fr"><span>${tr('hud.storesLast')}</span><b class="w">${fmt(left)} ${tr('hud.min')}</b></div>`
+            : `<div class="fr"><span>${tr('hud.stores')}</span><b class="g">${tr('hud.holding')}</b></div>`) +
         `</div>` +
-        `<h4>Ale</h4><div>${aleBlock}</div>`;
+        `<h4>${tr('hud.ale')}</h4><div>${aleBlock}</div>`;
     }
 
     if (this.view === 'popularity' && !this.rightPanel.classList.contains('hidden')) {
@@ -2081,18 +2079,18 @@ export class Hud {
       // The net rate is the number that decides everything, so it is the one
       // spelled out: not "heading for 51" but "+6 a minute, so this is going
       // to 100". A player balancing taxes against ale is reading this line.
-      const drift = Math.abs(rate) < 0.05 ? 'steady'
-        : rate > 0 ? (now >= 100 ? 'at its best' : 'rising')
-        : (now <= 0 ? 'at rock bottom' : 'falling');
+      const drift = Math.abs(rate) < 0.05 ? tr('hud.steady')
+        : rate > 0 ? (now >= 100 ? tr('hud.atBest') : tr('hud.rising'))
+        : (now <= 0 ? tr('hud.rockBottom') : tr('hud.falling'));
       const mins = Math.abs(rate) < 0.05 ? null
         : rate > 0 ? (100 - s.popularity) / rate : s.popularity / -rate;
       const eta = mins === null || mins > 90 ? ''
-        : ` — ${mins < 1 ? 'under a minute' : `about ${Math.round(mins)} min`}`;
+        : ` — ${mins < 1 ? tr('hud.underMinute') : tr('hud.aboutMin', { n: Math.round(mins) })}`;
       this.views.popularity.innerHTML =
-        `<h4>Popularity — ${now}, ${drift}</h4>${rows}` +
-        `<div class="pf total"><span>Net per minute</span>` +
+        `<h4>${tr('hud.popularityHead', { now, drift })}</h4>${rows}` +
+        `<div class="pf total"><span>${tr('hud.netPerMin')}</span>` +
         `<b class="${rate > 0.05 ? 'g' : rate < -0.05 ? 'w' : ''}">${sign(rate)}</b></div>` +
-        (eta ? `<div class="hint">${rate > 0 ? 'Reaching 100' : 'Reaching 0'}${eta}</div>` : '');
+        (eta ? `<div class="hint">${rate > 0 ? tr('hud.reaching100') : tr('hud.reaching0')}${eta}</div>` : '');
     }
 
     if (this.view === 'production' && !this.rightPanel.classList.contains('hidden')) {
@@ -2108,10 +2106,10 @@ export class Hud {
                 `<td class="r dim">${fmt(used)}</td>` +
                 `<td class="r ${cls}">${net > 0 ? '+' : ''}${fmt(net)}</td></tr>`;
       }
-      if (!rows) rows = '<tr><td class="dim" colspan="4">nothing produced yet</td></tr>';
+      if (!rows) rows = `<tr><td class="dim" colspan="4">${tr('hud.nothingProduced')}</td></tr>`;
       this.views.production.innerHTML =
-        `<h4>Per minute — made / used / net</h4><table>${rows}</table>` +
-        (led.warm ? '' : '<div class="hint">measuring…</div>');
+        `<h4>${tr('hud.perMinute')}</h4><table>${rows}</table>` +
+        (led.warm ? '' : `<div class="hint">${tr('hud.measuring')}</div>`);
     }
 
     if (this.view === 'barracks' && !this.rightPanel.classList.contains('hidden')) {
@@ -2134,10 +2132,10 @@ export class Hud {
         const t = SOLDIER_TYPES[b.dataset.recruit!];
         // Grey out for the reason it cannot be bought, and say which.
         const src = s.buildings.some(b => b.name === t.from);
-        const why = !src ? `Build ${(BUILDINGS[t.from]?.label ?? t.from).toLowerCase()} first`
-          : s.idle < 1 ? 'No idle peasant to take up arms'
-          : s.gold < t.gold ? 'Not enough gold'
-          : !s.canAfford(t.cost) ? 'Not enough materials'
+        const why = !src ? tr('hud.buildFirst', { building: BUILDINGS[t.from]?.label ?? t.from })
+          : s.idle < 1 ? tr('hud.noIdlePeasant')
+          : s.gold < t.gold ? tr('hud.notEnoughGold')
+          : !s.canAfford(t.cost) ? tr('hud.notEnoughMaterials')
           : '';
         b.classList.toggle('poor', why !== '');
         b.title = why || t.description;
@@ -2167,5 +2165,51 @@ export class Hud {
     }
 
     void RATIONS;
+  }
+
+  /** Relabel chrome that was built once, after the player changes language. */
+  refreshLocale(): void {
+    const paused = this.pausedBanner.querySelector('span');
+    if (paused) paused.textContent = tr('hud.paused');
+    for (const b of Array.from(this.controls.querySelectorAll<HTMLButtonElement>('[data-speed]'))) {
+      const lvl = SPEED_LEVELS[Number(b.dataset.speed)];
+      if (lvl) b.textContent = lvl.label;
+    }
+    for (const b of Array.from(this.controls.querySelectorAll<HTMLButtonElement>('[data-ration]'))) {
+      b.textContent = tr(`hud.ration.${b.dataset.ration}`);
+    }
+    const taxKeys = ['tax.short.none', 'tax.short.low', 'tax.short.fair', 'tax.short.high'] as const;
+    for (const b of Array.from(this.controls.querySelectorAll<HTMLButtonElement>('[data-tax]'))) {
+      b.textContent = tr(taxKeys[Number(b.dataset.tax)]);
+    }
+    for (const b of Array.from(this.controls.querySelectorAll<HTMLButtonElement>('[data-vol-key]'))) {
+      if (b.dataset.volKey) b.textContent = tr(b.dataset.volKey);
+    }
+    this.syncSound?.();
+    for (const btn of Array.from(this.buildBar.querySelectorAll<HTMLButtonElement>('button[data-group]'))) {
+      const gi = Number(btn.dataset.group);
+      const group = BUILD_MENU[gi];
+      if (group) btn.innerHTML = `<i>${gi + 1}</i>${group.label}`;
+    }
+    for (const icon of Array.from(this.buildBar.querySelectorAll<HTMLElement>('[data-name]'))) {
+      const def = BUILDINGS[icon.dataset.name ?? ''];
+      const span = icon.parentElement?.querySelector('span');
+      if (def && span) span.textContent = def.label;
+    }
+    if (this.demolishBtn) {
+      this.demolishBtn.innerHTML = `<i>X</i>${tr('hud.demolish')}`;
+      this.demolishBtn.title = tr('hud.demolishTitle');
+    }
+    const recHead = this.views.barracks.querySelector('h4');
+    if (recHead) recHead.textContent = tr('hud.recruitment');
+    const rally = this.views.barracks.querySelector('button.tog');
+    if (rally && !rally.getAttribute('data-recruit')) rally.textContent = tr('hud.setRally');
+    for (const b of Array.from(this.views.barracks.querySelectorAll<HTMLButtonElement>('[data-recruit]'))) {
+      b.textContent = tr('hud.recruit');
+    }
+    const mHead = this.marketPanel?.querySelector('h4');
+    if (mHead) mHead.textContent = tr('hud.market');
+    const noM = this.marketPanel?.querySelector<HTMLElement>('[data-role="nomarket"]');
+    if (noM) noM.textContent = tr('hud.buildMarket');
   }
 }

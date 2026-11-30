@@ -8,6 +8,7 @@
  * reports its own 0..1 fraction; the bar shows their weighted sum, weighted by
  * roughly how much each one has to download.
  */
+import { t } from '../i18n';
 export interface LoadingBar {
   /** Report one stage's progress (0..1) and optionally what it is doing. */
   stage(name: string, fraction: number, detail?: string): void;
@@ -18,7 +19,7 @@ export interface LoadingBar {
 }
 
 export function createLoadingBar(el: HTMLElement, weights: Record<string, number>): LoadingBar {
-  const heading = el.textContent?.trim() || 'loading…';
+  const heading = el.textContent?.trim() || t('load.loading');
   el.textContent = '';
   const box = document.createElement('div');
   box.style.cssText = 'display:grid;gap:8px;justify-items:center;width:min(420px,80vw)';

@@ -7,6 +7,7 @@
  * a multiplayer match, rejoins the seat the server is holding.
  */
 import { AssetLoadError } from '../engine/fetchRetry';
+import { t } from '../i18n';
 
 export function showLoadError(err: unknown): void {
   const loading = document.getElementById('loading');
@@ -28,18 +29,17 @@ export function showLoadError(err: unknown): void {
   url.style.cssText = 'font-size:11px;opacity:.7;word-break:break-all';
 
   if (e instanceof AssetLoadError) {
-    title.textContent = 'A game file could not be downloaded.';
-    detail.textContent = 'This is usually a slow or interrupted connection. It was tried '
-      + 'several times. Check your connection and press Retry.';
+    title.textContent = t('load.fileFailed');
+    detail.textContent = t('load.fileHint');
     try { url.textContent = new URL(e.url, location.href).href; } catch { url.textContent = e.url; }
   } else {
-    title.textContent = 'The game could not start.';
+    title.textContent = t('load.startFailed');
     detail.textContent = e.message;
   }
 
   const retry = document.createElement('button');
   retry.id = 'load-retry';
-  retry.textContent = 'RETRY';
+  retry.textContent = t('load.retry');
   retry.style.cssText = 'margin-top:6px;padding:8px 22px;font:inherit;font-size:13px;cursor:pointer;'
     + 'color:#10100e;background:#c8a456;border:0;border-radius:3px';
   retry.onclick = () => location.reload();

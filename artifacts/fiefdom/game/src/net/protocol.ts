@@ -104,8 +104,8 @@ export type ServerMessage =
   | { t: 'lobby'; matches: LobbyRow[] }
   | { t: 'match'; match: MatchView | null }
   | { t: 'chat'; from: string; slot: number; text: string; at: number }
-  | { t: 'note'; msg: string }
-  | { t: 'err'; msg: string }
+  | { t: 'note'; msg: string; k?: string; p?: Record<string, string | number> }
+  | { t: 'err'; msg: string; k?: string; p?: Record<string, string | number> }
   | { t: 'begin'; match: MatchView; you: number; rejoin?: boolean }
   | { t: 'out'; slot: number; win: boolean }
   /** Protocol 2: still loading, by name. Sent to those who have finished. */

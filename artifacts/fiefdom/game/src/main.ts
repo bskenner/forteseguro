@@ -42,7 +42,8 @@ import {
   SAVE_VERSION, AUTOSAVE_INTERVAL, takeBootIntent, readSlot, writeAutosave, playTime,
   type SaveGame,
 } from './game/save';
-import { hydrate } from './game/backend';
+import { hydrate, store } from './game/backend';
+import { initLocale, t as tr } from './i18n';
 import { BANNERS } from './game/banners';
 import { lordName } from './game/names';
 import { Profiler, ProfileOverlay } from './engine/profile';
@@ -2598,7 +2599,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       sackDebt -= take;
       state.gold = Math.max(0, state.gold - take);
       state.popularity = Math.max(0, state.popularity - take * 0.05);
-      state.notify('Your keep is being sacked!', 'warn',
+      state.notify(tr('notice.keepSacked'), 'warn',
                    { x: keep.x + 1.5, z: keep.z + 1.5 });
     }
   }
@@ -3162,7 +3163,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     workers.sync();
     // Lose your keep and the fief is lost.
     if (b.name === 'keep') {
-      endGame(false, 'Your keep has fallen. The fief is lost.');
+      endGame(false, tr('gameover.reasonLose'));
     }
   }
 
@@ -3177,8 +3178,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // is the whole reason to have him on the field rather than in a stat.
       if (s.type !== 'lord') continue;
       if (s.side === PLAYER) {
-        state.notify('Your lord is dead. The fief is lost.', 'warn');
-        endGame(false, 'Your lord is dead. A fief without a lord is no fief.');
+        state.notify(tr('notice.lordDead'), 'warn');
+        endGame(false, tr('gameover.reasonLordDead'));
       } else {
         const f = factionOf(s.side);
         if (f) defeatFaction(f, `${f.name} is dead.`);
@@ -3226,8 +3227,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     const t = titleFor(score);
     if (t > titleIdx) {
       titleIdx = t;
-      state.notify(`Your standing rises — you are now a ${TITLES[t][1]}.`, 'info');
-      audio.say(`You are now a ${TITLES[t][1]}.`);
+      state.notify(tr('notice.standingRises', { title: tr(`title.${TITLES[t][1]}`) }), 'info');
+      audio.say(tr('notice.nowTitle', { title: tr(`title.${TITLES[t][1]}`) }));
     }
 
     const rivals = livingFoes();
@@ -3235,12 +3236,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     const best = Math.max(...rivals.map(f => greatness(f.id)));
     if (!isGreatest && score > best * 1.1) {
       isGreatest = true;
-      state.notify('You are now the greatest lord in the land!', 'info');
-      audio.say('You are the greatest lord in the land.');
+      state.notify(tr('notice.greatestNow'), 'info');
+      audio.say(tr('notice.greatest'));
     } else if (isGreatest && score < best * 0.95) {
       isGreatest = false;
-      state.notify('A rival lord has surpassed you in greatness.', 'warn');
-      audio.say('A rival lord has surpassed you.', true);
+      state.notify(tr('notice.surpassedGreatness'), 'warn');
+      audio.say(tr('notice.surpassed'), true);
     }
   }
 
@@ -3305,7 +3306,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       reason,
       stats: [
         { label: 'Time', value: playTime(state.elapsed) },
-        { label: 'Title earned', value: TITLES[titleIdx][1] },
+        { label: tr('gameover.statTitle'), value: tr(`title.${TITLES[titleIdx][1]}`) },
         { label: 'Standing', value: standing },
         { label: 'Largest settlement', value: `${peakPop} people` },
         { label: 'Gold amassed', value: Math.floor(peakGold) },
@@ -4418,7 +4419,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (!from) return `You need ${aOrAn(BUILDINGS[def.from]?.label ?? def.from)}`;
     const barracks = from;
     if (state.idle < 1) return 'No idle peasant to take up arms';
-    if (state.gold < def.gold) return 'Not enough gold';
+    if (state.gold < def.gold) return tr('hud.notEnoughGold');
     if (!state.canAfford(def.cost)) {
       const missing = (Object.entries(def.cost) as [Resource, number][])
         .filter(([r, n]) => state.stock[r] < (n ?? 0));
@@ -6076,7 +6077,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // out-of-range index, and in a match the speed is locked anyway.
     if (typeof sv.speed === 'number') state.setSpeed(sv.speed);
     if (sv.camera) iso.restoreView(sv.camera);
-    state.notify('Game loaded', 'info');
+    state.notify(tr('notice.gameLoaded'), 'info');
   }
 
   function openPause(): void {
@@ -6137,8 +6138,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // Say so, quietly, either way. Knowing the ring exists is what makes a
     // player reach for it after a crash; a write that failed is a save that
     // silently did not happen, which is the one thing this must never do.
-    if (err) state.notify(`Autosave failed: ${err}`, 'warn');
-    else state.notify('Autosaved.');
+    if (err) state.notify(tr('notice.autosaveFailed', { err }), 'warn');
+    else state.notify(tr('notice.autosaved'));
   }
 
   /**
@@ -6372,11 +6373,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // exactly as before. On first run against a fresh server this also copies up
   // any saves the browser already held, so upgrading loses nothing.
   await hydrate();
+  initLocale(store);
 
   if (intent?.kind === 'load') {
     const info = readSlot(intent.slot);
     if (info.save) {
-      loading.textContent = `loading ${info.save.map.name.toLowerCase()}…`;
+      loading.textContent = tr('load.loadingMap', { map: info.save.map.name.toLowerCase() });
       return main(info.save.map, info.save, info.save.difficulty ?? 'normal');
     }
     // The slot went missing between clicking Load and reloading. Fall through
@@ -6389,7 +6391,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   for (;;) {
     const choice = await showMenu();
     if (choice.kind === 'play') {
-      loading.textContent = `building ${choice.map.name.toLowerCase()}…`;
+      loading.textContent = tr('load.building', { map: choice.map.name.toLowerCase() });
       return main(choice.map, null, choice.setup.difficulty, choice.setup);
     }
     if (choice.kind === 'multiplayer') {
@@ -6404,7 +6406,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         clearMatchResume(view.id);
         net.send({ t: 'leave' });
         net.close();
-        window.alert('This browser has no saved copy of your match, so it cannot safely restore your castle. The room was left open for the other player.');
+        window.alert(tr('lobby.noResume'));
         continue;
       }
       const mp = new MatchRuntime(view, you, net);
@@ -6417,12 +6419,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         rivals: mp.rivalSides.map(g => seats[g]).filter(Boolean),
         difficulty: view.difficulty,
       };
-      loading.textContent = `mustering on ${view.map.name.toLowerCase()}…`;
+      loading.textContent = tr('load.mustering', { map: view.map.name.toLowerCase() });
       return main(view.map, resume, view.difficulty, setup, mp);
     }
     // The loading veil sits above the canvas; the editor draws its own world,
     // so it has to come down here and go back up before the game boots.
-    loading.textContent = 'opening the editor…';
+    loading.textContent = tr('load.openingEditor');
     loading.classList.add('done');
     await showEditor(MAP_W, MAP_H, choice.edit);
     // Replit integration: do not leave the stale caption sitting, invisible,

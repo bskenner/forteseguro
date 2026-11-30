@@ -117,9 +117,9 @@ export class Lobby {
     this.#pushLobby();
   }
 
-  #note(m, msg) {
-    const text = JSON.stringify({ t: 'note', msg });
-    for (const p of m.players) if (p.here) p.conn.sendRaw(text);
+  #note(m, msg, k, p) {
+    const text = JSON.stringify({ t: 'note', msg, ...(k ? { k, p } : {}) });
+    for (const q of m.players) if (q.here) q.conn.sendRaw(text);
   }
 
   // --- connection lifecycle -------------------------------------------------
@@ -147,7 +147,7 @@ export class Lobby {
     // well be reloading the tab rather than leaving for good.
     if (m.state === 'lobby') {
       if (m.private && !intentional) {
-        this.#note(m, `${p.username} disconnected; waiting for reconnection.`);
+        this.#note(m, `${p.username} disconnected; waiting for reconnection.`, 'net.disconnectedWait', { name: p.username });
         this.#pushMatch(m);
         this.#sweepLater(m, p);
         return;
@@ -159,7 +159,7 @@ export class Lobby {
       // the map and the AI lords were all theirs to choose.
       if (wasHost || !m.players.length) {
         this.#deleteMatch(m);
-        this.#note(m, 'The host left. This match is closed.');
+        this.#note(m, 'The host left. This match is closed.', 'net.hostLeft');
         for (const x of m.players) {
           if (!x.here) continue;
           x.conn.data.matchId = null;
@@ -174,9 +174,12 @@ export class Lobby {
     // Replit integration: in a running match a dropped socket is not a
     // departure -- the seat and the castle are kept for them -- so say which
     // it was. The game shows this to the others (it used to drop notices).
-    this.#note(m, m.state === 'playing' && !intentional
-      ? `${p.username} lost the connection. Their castle stands while they reconnect.`
-      : `${p.username} left.`);
+    if (m.state === 'playing' && !intentional) {
+      this.#note(m, `${p.username} lost the connection. Their castle stands while they reconnect.`,
+        'net.lostPlaying', { name: p.username });
+    } else {
+      this.#note(m, `${p.username} left.`, 'net.left', { name: p.username });
+    }
     this.#pushMatch(m);
     if (m.players.includes(p) && !m.players.some(x => x.here)) {
       this.#sweepLater(m, p);
@@ -219,7 +222,7 @@ export class Lobby {
 
       if (!m.players.some(x => x.here)) {
         if (m.private && m.state === 'lobby' && p.slot === 0) {
-          this.#note(m, 'The host did not reconnect. This private match is closed.');
+          this.#note(m, 'The host did not reconnect. This private match is closed.', 'net.hostNoReconnect');
           this.#deleteMatch(m);
           for (const x of m.players) {
             if (!x.here) continue;
@@ -237,7 +240,7 @@ export class Lobby {
 
       if (m.private && m.state === 'lobby') {
         if (p.slot === 0) {
-          this.#note(m, 'The host did not reconnect. This private match is closed.');
+          this.#note(m, 'The host did not reconnect. This private match is closed.', 'net.hostNoReconnect');
           this.#deleteMatch(m);
           for (const x of m.players) {
             if (!x.here) continue;
@@ -250,7 +253,7 @@ export class Lobby {
         }
         m.players = m.players.filter(x => x !== p);
         m.players.forEach((x, i) => { x.slot = i; });
-        this.#note(m, 'A disconnected seat expired and is available again.');
+        this.#note(m, 'A disconnected seat expired and is available again.', 'net.seatExpired');
         this.#pushMatch(m);
       }
     }, EMPTY_GRACE_MS);
@@ -261,7 +264,7 @@ export class Lobby {
   // --- routing --------------------------------------------------------------
 
   #dispatch(conn, msg) {
-    const fail = why => conn.send({ t: 'err', msg: why });
+    const fail = (why, k, p) => conn.send({ t: 'err', msg: why, ...(k ? { k, p } : {}) });
     switch (msg.t) {
       case 'sub': this.#watchers.add(conn); this.#pushLobby(); return;
       case 'unsub': this.#watchers.delete(conn); return;
@@ -280,7 +283,7 @@ export class Lobby {
       case 'start': return this.#start(conn, msg, fail);
       case 'sim': return this.#relay(conn, msg);
       case 'over': return this.#over(conn, msg);
-      default: fail(`unknown message: ${msg.t}`);
+      default: fail(`unknown message: ${msg.t}`, 'err.unknownMessage', { t: msg.t });
     }
   }
 
@@ -291,9 +294,9 @@ export class Lobby {
   }
 
   #create(conn, msg, fail) {
-    if (conn.data.matchId) return fail('You are already in a match.');
+    if (conn.data.matchId) return fail('You are already in a match.', 'err.alreadyInMatch');
     const map = msg.map;
-    if (!map || typeof map.name !== 'string') return fail('That match has no map.');
+    if (!map || typeof map.name !== 'string') return fail('That match has no map.', 'err.noMap');
     const isPrivate = msg.private === true;
     const m = {
       id: String(nextMatchId++),
@@ -332,21 +335,21 @@ export class Lobby {
   }
 
   #join(conn, msg, fail) {
-    if (conn.data.matchId) return fail('You are already in a match.');
+    if (conn.data.matchId) return fail('You are already in a match.', 'err.alreadyInMatch');
     const m = this.#matches.get(String(msg.id));
-    if (!m) return fail('That match is gone.');
+    if (!m) return fail('That match is gone.', 'err.matchGone');
     return this.#joinRoom(conn, m, fail, false);
   }
 
   #joinInvite(conn, msg, fail) {
-    if (conn.data.matchId) return fail('You are already in a match.');
+    if (conn.data.matchId) return fail('You are already in a match.', 'err.alreadyInMatch');
     const token = typeof msg.invite === 'string' ? msg.invite : '';
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-      return fail('That invitation is invalid or has expired.');
+      return fail('That invitation is invalid or has expired.', 'err.inviteInvalid');
     }
     const id = this.#invites.get(token);
     const m = id ? this.#matches.get(id) : null;
-    if (!m?.private) return fail('That invitation is invalid or has expired.');
+    if (!m?.private) return fail('That invitation is invalid or has expired.', 'err.inviteInvalid');
     return this.#joinRoom(conn, m, fail, true);
   }
 
@@ -360,7 +363,7 @@ export class Lobby {
       seat.here = true;
       conn.data.matchId = m.id;
       this.#watchers.delete(conn);
-      this.#note(m, `${seat.username} is back.`);
+      this.#note(m, `${seat.username} is back.`, 'net.back', { name: seat.username });
       this.#pushMatch(m);
       if (m.private && seat.slot === 0 && m.inviteToken) {
         conn.send({ t: 'invite', token: m.inviteToken });
@@ -372,13 +375,13 @@ export class Lobby {
     }
 
     if (m.private && !viaInvite) {
-      return fail('That private match can only be joined with its invitation.');
+      return fail('That private match can only be joined with its invitation.', 'err.inviteOnly');
     }
-    if (m.state !== 'lobby') return fail('That match has already started.');
+    if (m.state !== 'lobby') return fail('That match has already started.', 'err.alreadyStarted');
     const occupied = m.private ? m.players.length : m.players.filter(p => p.here).length;
-    if (occupied >= m.maxPlayers) return fail('That match is full.');
+    if (occupied >= m.maxPlayers) return fail('That match is full.', 'err.matchFull');
     this.#sit(m, conn);
-    this.#note(m, `${conn.data.account.username} joined.`);
+    this.#note(m, `${conn.data.account.username} joined.`, 'net.joined', { name: conn.data.account.username });
     this.#pushMatch(m);
   }
 
@@ -421,16 +424,16 @@ export class Lobby {
    */
   #start(conn, msg, fail) {
     const [m, p] = this.#mine(conn);
-    if (!m || !p) return fail('You are not in a match.');
-    if (p.slot !== 0) return fail('Only the host can start the match.');
-    if (m.state !== 'lobby') return fail('Already started.');
+    if (!m || !p) return fail('You are not in a match.', 'err.notInMatch');
+    if (p.slot !== 0) return fail('Only the host can start the match.', 'err.onlyHostStart');
+    if (m.state !== 'lobby') return fail('Already started.', 'err.alreadyStartedShort');
     const here = m.players.filter(x => x.here);
-    if (here.length < 2) return fail('A multiplayer match needs at least two players.');
-    if (here.some(x => !x.ready && x.slot !== 0)) return fail('Not everyone is ready.');
+    if (here.length < 2) return fail('A multiplayer match needs at least two players.', 'err.needTwo');
+    if (here.some(x => !x.ready && x.slot !== 0)) return fail('Not everyone is ready.', 'err.notReady');
 
     const seats = Array.isArray(msg.seats) ? msg.seats : null;
     const want = here.length + m.aiLords;
-    if (!seats || seats.length < want) return fail('The map has no seat for everyone.');
+    if (!seats || seats.length < want) return fail('The map has no seat for everyone.', 'err.noSeat');
     m.seats = seats.slice(0, want).map(s => ({ x: Math.round(s.x), z: Math.round(s.z) }));
     m.state = 'playing';
     m.startedAt = Date.now();

@@ -17,6 +17,7 @@ import {
 } from './defs';
 import type { GameState, PlacedBuilding } from './state';
 import type { PathNode } from './pathfind';
+import { t } from '../i18n/locale';
 
 export interface TownJob {
   kind: 'dig' | 'douse';
@@ -181,8 +182,7 @@ export class TownWork {
         // Once, and then let it burn: the message is the whole answer.
         if (this.state.elapsed - this.warnedNoWell > 30) {
           this.warnedNoWell = this.state.elapsed;
-          this.world.notify('Your people have no water to fight the fire — build a well',
-                            'warn');
+          this.world.notify(t('notice.noWaterFire'), 'warn');
         }
         break;
       }

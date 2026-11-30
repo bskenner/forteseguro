@@ -9,6 +9,7 @@
  */
 import type { MatchRuntime } from '../net/match';
 import type { LoadingBar } from './loadingBar';
+import { t } from '../i18n';
 
 /** When the "start without waiting" button appears. */
 export const SKIP_AFTER_MS = 30_000;
@@ -24,14 +25,14 @@ export function waitForMatchStart(mp: MatchRuntime, bar: LoadingBar): Promise<vo
     const describe = () => {
       const names = mp.waitingFor;
       bar.complete(names.length
-        ? `waiting for ${names.join(', ')} to finish loading…`
-        : 'waiting for the other players to finish loading…');
+        ? t('startGate.waitingNamed', { names: names.join(', ') })
+        : t('startGate.waiting'));
     };
     describe();
 
     const skip = document.createElement('button');
     skip.id = 'start-skip';
-    skip.textContent = 'START WITHOUT WAITING';
+    skip.textContent = t('startGate.skip');
     skip.hidden = true;
     skip.style.cssText = 'margin-top:14px;padding:6px 16px;font:inherit;font-size:12px;cursor:pointer;'
       + 'color:#e8dcc0;background:transparent;border:1px solid rgba(200,170,110,.5);'

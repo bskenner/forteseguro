@@ -13,6 +13,7 @@
  * front of the title screen.
  */
 
+import { t } from '../i18n';
 import {
   login, register, isAuthError, type Account, type AuthError,
 } from '../net/session';
@@ -89,32 +90,32 @@ export function accountScreen(startOn: 'login' | 'register' = 'login'): Promise<
       const registering = mode === 'register';
       root.innerHTML = `
         <div class="card">
-          <h2>${registering ? 'NEW LORD' : 'SIGN IN'}</h2>
+          <h2>${registering ? t('account.newLord') : t('account.signIn')}</h2>
           <div class="sub">${registering
-            ? 'An account lets you take a seat in a multiplayer match, and keeps your saved games yours alone.'
-            : 'Sign in to play against other lords on this server.'}</div>
+            ? t('account.registerBlurb')
+            : t('account.signInBlurb')}</div>
           ${registering ? `
-            <label for="ac-user">Name</label>
+            <label for="ac-user">${t('account.name')}</label>
             <input id="ac-user" autocomplete="username" spellcheck="false" maxlength="16">
-            <div class="hint">3 to 16 letters, digits, - or _. This is what other players see.</div>
-            <label for="ac-email">Email</label>
+            <div class="hint">${t('account.nameHint')}</div>
+            <label for="ac-email">${t('account.email')}</label>
             <input id="ac-email" type="email" autocomplete="email" spellcheck="false">
-            <div class="hint">Used to identify you and nothing else — no mail is sent.</div>
-            <label for="ac-pass">Password</label>
+            <div class="hint">${t('account.emailHint')}</div>
+            <label for="ac-pass">${t('account.password')}</label>
             <input id="ac-pass" type="password" autocomplete="new-password">
-            <div class="hint">At least 8 characters.</div>
+            <div class="hint">${t('account.passwordHint')}</div>
           ` : `
-            <label for="ac-user">Name or email</label>
+            <label for="ac-user">${t('account.nameOrEmail')}</label>
             <input id="ac-user" autocomplete="username" spellcheck="false">
-            <label for="ac-pass">Password</label>
+            <label for="ac-pass">${t('account.password')}</label>
             <input id="ac-pass" type="password" autocomplete="current-password">
           `}
           <div class="msg" id="ac-msg"></div>
-          <button class="go" id="ac-go">${registering ? 'REGISTER' : 'SIGN IN'}</button>
+          <button class="go" id="ac-go">${registering ? t('account.register') : t('account.signIn')}</button>
           <div class="alt">${registering
-            ? 'Already have an account? <a id="ac-swap">Sign in</a>'
-            : 'New here? <a id="ac-swap">Register</a>'}</div>
-          <button class="back" id="ac-back">Back</button>
+            ? `${t('account.haveAccount')} <a id="ac-swap">${t('account.signInLink')}</a>`
+            : `${t('account.newHere')} <a id="ac-swap">${t('account.registerLink')}</a>`}</div>
+          <button class="back" id="ac-back">${t('account.back')}</button>
         </div>`;
 
       const user = root.querySelector<HTMLInputElement>('#ac-user')!;
@@ -138,12 +139,12 @@ export function accountScreen(startOn: 'login' | 'register' = 'login'): Promise<
         for (const el of [user, email, pass]) el?.classList.remove('bad');
         msg.textContent = '';
         busy = true; go.disabled = true;
-        go.textContent = registering ? 'REGISTERING…' : 'SIGNING IN…';
+        go.textContent = registering ? t('account.registering') : t('account.signingIn');
         const out = registering
           ? await register(user.value.trim(), email!.value.trim(), pass.value)
           : await login(user.value.trim(), pass.value);
         busy = false; go.disabled = false;
-        go.textContent = registering ? 'REGISTER' : 'SIGN IN';
+        go.textContent = registering ? t('account.register') : t('account.signIn');
         if (isAuthError(out)) { fail(out); return; }
         close(out);
       };

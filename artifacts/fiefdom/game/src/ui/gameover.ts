@@ -1,4 +1,5 @@
 import { setBootIntent } from '../game/save';
+import { t } from '../i18n';
 
 /**
  * The end screen: a Stronghold-style tally when the war is decided.
@@ -72,7 +73,7 @@ export function showGameOver(opts: GameOverOpts): void {
   root.appendChild(box);
 
   const h2 = document.createElement('h2');
-  h2.textContent = opts.win ? 'VICTORY' : 'DEFEAT';
+  h2.textContent = opts.win ? t('gameover.victory') : t('gameover.defeat');
   box.appendChild(h2);
 
   const sub = document.createElement('div');
@@ -81,8 +82,8 @@ export function showGameOver(opts: GameOverOpts): void {
   // be pulled down, or the man in it can be killed. A screen that names the
   // wrong one is worse than a screen that names neither.
   sub.textContent = opts.reason ?? (opts.win
-    ? 'The last rival keep has fallen. The field is yours.'
-    : 'Your keep has fallen. The fief is lost.');
+    ? t('gameover.reasonWin')
+    : t('gameover.reasonLose'));
   box.appendChild(sub);
 
   const table = document.createElement('table');
@@ -94,10 +95,10 @@ export function showGameOver(opts: GameOverOpts): void {
   row.className = 'row';
   const title = document.createElement('button');
   title.className = 'primary';
-  title.textContent = 'Return to title';
+  title.textContent = t('gameover.return');
   title.onclick = () => { setBootIntent({ kind: 'menu' }); location.reload(); };
   const stay = document.createElement('button');
-  stay.textContent = opts.win ? 'Survey the field' : 'Look on';
+  stay.textContent = opts.win ? t('gameover.survey') : t('gameover.lookOn');
   stay.onclick = () => { root.remove(); opts.onStay(); };
   row.append(title, stay);
   box.appendChild(row);

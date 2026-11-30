@@ -4,6 +4,7 @@ import {
 } from '../game/save';
 import { versionButton, VERSION_CSS } from './whatsnew';
 import { bugReportLink, type ReportContext } from './bugreport';
+import { t, languageControl, LOCALE_EVENT } from '../i18n';
 
 const CSS = `
 #pause {
@@ -88,20 +89,22 @@ export function showPause(hooks: PauseHooks): void {
   box.className = 'box';
   root.appendChild(box);
 
+  let onLocale: () => void = () => { /* filled after the chrome exists */ };
   const close = () => {
+    window.removeEventListener(LOCALE_EVENT, onLocale);
     root.remove();
     style.remove();
     hooks.onResume();
   };
 
   const h2 = document.createElement('h2');
-  h2.textContent = hooks.match ? 'MENU' : 'PAUSED';
+  h2.textContent = hooks.match ? t('pause.menu') : t('pause.paused');
   box.appendChild(h2);
   const hint = document.createElement('div');
   hint.className = 'hint';
   hint.textContent = hooks.match
-    ? 'Esc to resume — the war goes on while this is open'
-    : 'Esc to resume';
+    ? t('pause.hintMatch')
+    : t('pause.hint');
   box.appendChild(hint);
 
   // Reachable mid-game as well as from the title screen: "what am I running"
@@ -118,11 +121,11 @@ export function showPause(hooks: PauseHooks): void {
   top.className = 'row';
   const resume = document.createElement('button');
   resume.className = 'primary';
-  resume.textContent = 'Resume';
+  resume.textContent = t('pause.resume');
   resume.onclick = close;
   const quit = document.createElement('button');
   quit.className = 'danger';
-  quit.textContent = hooks.match ? 'Give up and leave' : 'Quit to menu';
+  quit.textContent = hooks.match ? t('pause.giveUp') : t('pause.quit');
   quit.onclick = () => {
     setBootIntent({ kind: 'menu' });
     location.reload();
@@ -130,9 +133,26 @@ export function showPause(hooks: PauseHooks): void {
   top.append(resume, quit);
   box.appendChild(top);
 
+  const settingsHead = document.createElement('h4');
+  settingsHead.textContent = t('pause.settings');
+  box.appendChild(settingsHead);
+  box.appendChild(languageControl());
+
+  const relabel = () => {
+    h2.textContent = hooks.match ? t('pause.menu') : t('pause.paused');
+    hint.textContent = hooks.match ? t('pause.hintMatch') : t('pause.hint');
+    resume.textContent = t('pause.resume');
+    quit.textContent = hooks.match ? t('pause.giveUp') : t('pause.quit');
+    slotsHead.textContent = t('pause.savedGames');
+    settingsHead.textContent = t('pause.settings');
+    render();
+  };
+  onLocale = relabel;
+  window.addEventListener(LOCALE_EVENT, onLocale);
+
   // --- slots ---
   const slotsHead = document.createElement('h4');
-  slotsHead.textContent = 'Saved games';
+  slotsHead.textContent = t('pause.savedGames');
   const slotsWrap = document.createElement('div');
   if (!hooks.match) {
     box.appendChild(slotsHead);
@@ -162,21 +182,21 @@ export function showPause(hooks: PauseHooks): void {
           ` — ${playTime(info.save.elapsed)}` +
           `<div class="when">${savedWhen(info.save.savedAt)}</div>`;
       } else {
-        who.textContent = `${info.slot}. ${info.error ?? 'unreadable'}`;
+        who.textContent = `${info.slot}. ${info.error ?? t('pause.unreadable')}`;
       }
       row.appendChild(who);
 
       const saveBtn = document.createElement('button');
-      saveBtn.textContent = 'Overwrite';
+      saveBtn.textContent = t('pause.overwrite');
       saveBtn.onclick = () => {
         const err = writeSlot(info.slot, hooks.snapshot());
-        if (err) say(`Could not save: ${err}`, true);
-        else { say(`Saved to slot ${info.slot}.`); render(); }
+        if (err) say(t('pause.saveFailed', { err }), true);
+        else { say(t('pause.savedToSlot', { n: info.slot })); render(); }
       };
       row.appendChild(saveBtn);
 
       const loadBtn = document.createElement('button');
-      loadBtn.textContent = info.save ? 'Load' : '—';
+      loadBtn.textContent = info.save ? t('pause.load') : '—';
       loadBtn.disabled = !info.save;
       loadBtn.onclick = () => {
         setBootIntent({ kind: 'load', slot: info.slot });
@@ -188,10 +208,10 @@ export function showPause(hooks: PauseHooks): void {
       // one action in this menu that destroys something.
       const del = document.createElement('button');
       del.className = 'danger';
-      del.textContent = 'Delete';
+      del.textContent = t('pause.delete');
       let armed = false;
       del.onclick = () => {
-        if (!armed) { armed = true; del.textContent = 'Sure?'; return; }
+        if (!armed) { armed = true; del.textContent = t('pause.sure'); return; }
         clearSlot(info.slot);
         say(`Slot ${info.slot} deleted.`);
         render();
@@ -208,13 +228,13 @@ export function showPause(hooks: PauseHooks): void {
     fresh.style.gridTemplateColumns = '1fr auto';
     const who = document.createElement('div');
     who.className = 'who';
-    who.textContent = `${next}. new save`;
+    who.textContent = t('pause.newSave', { n: next });
     const saveBtn = document.createElement('button');
-    saveBtn.textContent = 'Save';
+    saveBtn.textContent = t('pause.save');
     saveBtn.onclick = () => {
       const err = writeSlot(next, hooks.snapshot());
-      if (err) say(`Could not save: ${err}`, true);
-      else { say(`Saved to slot ${next}.`); render(); }
+      if (err) say(t('pause.saveFailed', { err }), true);
+      else { say(t('pause.savedToSlot', { n: next })); render(); }
     };
     fresh.append(who, saveBtn);
     slotsWrap.appendChild(fresh);
@@ -225,7 +245,7 @@ export function showPause(hooks: PauseHooks): void {
     const autos = listAutosaves();
     if (!autos.length) return;
     const head = document.createElement('h4');
-    head.textContent = `Autosaves — every ${AUTOSAVE_INTERVAL / 60} minutes of play`;
+    head.textContent = t('pause.autosavesEvery', { n: AUTOSAVE_INTERVAL / 60 });
     slotsWrap.appendChild(head);
     for (const info of autos) {
       const row = document.createElement('div');
@@ -236,7 +256,7 @@ export function showPause(hooks: PauseHooks): void {
       who.innerHTML = `${info.save!.map.name} — ${playTime(info.save!.elapsed)}` +
         `<div class="when">${savedWhen(info.save!.savedAt)}</div>`;
       const loadBtn = document.createElement('button');
-      loadBtn.textContent = 'Load';
+      loadBtn.textContent = t('pause.load');
       loadBtn.onclick = () => {
         setBootIntent({ kind: 'load', slot: info.slot });
         location.reload();

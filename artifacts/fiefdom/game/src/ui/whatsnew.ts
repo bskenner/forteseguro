@@ -1,5 +1,6 @@
 import { RELEASES } from '../game/changelog';
 import { VERSION, BUILD, versionLine } from '../game/version';
+import { t } from '../i18n';
 
 /**
  * Release notes, in the game.
@@ -54,7 +55,7 @@ export function showWhatsNew(): void {
   const box = document.createElement('div');
   box.className = 'box';
   box.innerHTML =
-    `<h2>WHAT'S NEW</h2><div class="sub">Running ${versionLine()}</div>`
+    `<h2>${t('whatsnew.title')}</h2><div class="sub">${t('whatsnew.running', { version: versionLine() })}</div>`
     + RELEASES.map(r =>
         `<div class="rel"><div class="ver"><b>Version ${r.version}</b>`
         + `<span>${r.date}</span></div>`
@@ -67,7 +68,7 @@ export function showWhatsNew(): void {
 
   const close = document.createElement('button');
   close.className = 'close';
-  close.textContent = 'CLOSE';
+  close.textContent = t('whatsnew.close');
   box.appendChild(close);
   root.appendChild(box);
   document.body.appendChild(root);

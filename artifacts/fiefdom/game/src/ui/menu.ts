@@ -8,6 +8,7 @@ import { logout, multiplayerAvailable } from '../net/session';
 import { resumableMatchId } from '../net/resume';
 import { type Difficulty } from '../game/lord';
 import { lordScreen, type LordSetup } from './lords';
+import { t, tn, languageControl, LOCALE_EVENT } from '../i18n';
 
 const DIFF_KEY = 'fiefdom.difficulty';
 function readDifficulty(): Difficulty {
@@ -157,12 +158,12 @@ export function showMenu(): Promise<MenuChoice> {
     document.body.appendChild(root);
 
     const h1 = document.createElement('h1');
-    h1.textContent = 'FIEFDOM';
+    h1.textContent = t('menu.title');
     root.appendChild(h1);
 
     const sub = document.createElement('div');
     sub.className = 'sub';
-    sub.textContent = 'HOLD THE LAND · WORK IT · KEEP IT';
+    sub.textContent = t('menu.tagline');
     root.appendChild(sub);
 
     const grid = document.createElement('div');
@@ -182,7 +183,7 @@ export function showMenu(): Promise<MenuChoice> {
 
       const diff = document.createElement('div');
       diff.className = `diff ${m.difficulty}`;
-      diff.textContent = m.difficulty;
+      diff.textContent = t(`map.diff.${m.difficulty}`);
       card.appendChild(diff);
 
       const p = document.createElement('p');
@@ -209,10 +210,10 @@ export function showMenu(): Promise<MenuChoice> {
       foe.className = 'foe' + (m.lords ? '' : ' none');
       // A suggestion now, not a fact: the next screen decides who turns up.
       foe.innerHTML = m.lords === 0
-        ? 'Suggested: <b>no opposition</b> — build in peace'
+        ? t('menu.suggestedNone')
         : m.lords === 1
-          ? 'Suggested: <b>1 rival lord</b>'
-          : `Suggested: <b>${m.lords} rival lords</b> — and they fight each other`;
+          ? t('menu.suggestedOne')
+          : t('menu.suggestedMany', { n: m.lords });
       card.appendChild(foe);
 
       card.onclick = () => {
@@ -238,37 +239,37 @@ export function showMenu(): Promise<MenuChoice> {
 
       const diff = document.createElement('div');
       diff.className = 'diff Yours';
-      diff.textContent = 'Your map';
+      diff.textContent = t('menu.yourMap');
       card.appendChild(diff);
 
       const p = document.createElement('p');
-      p.textContent = `Painted ${savedWhen(m.savedAt)}.`;
+      p.textContent = t('menu.paintedWhen', { when: savedWhen(m.savedAt) });
       card.appendChild(p);
 
       const foe = document.createElement('div');
       foe.className = 'foe' + (m.lords ? '' : ' none');
       foe.innerHTML = m.lords === 0
-        ? 'Suggested: <b>no opposition</b>'
-        : `Suggested: <b>${m.lords} rival lord${m.lords > 1 ? 's' : ''}</b>`;
+        ? t('menu.suggestedNoneShort')
+        : tn('menu.suggestedLords', m.lords, { n: m.lords });
       card.appendChild(foe);
 
       const row = document.createElement('div');
       row.className = 'own';
       const ed = document.createElement('button');
-      ed.textContent = 'Edit';
+      ed.textContent = t('menu.edit');
       ed.onclick = e => {
         e.stopPropagation();
         root.remove(); style.remove();
         resolve({ kind: 'edit', edit: m });
       };
       const del = document.createElement('button');
-      del.textContent = 'Delete';
+      del.textContent = t('menu.delete');
       del.onclick = e => {
         e.stopPropagation();
         // Two clicks, because there is no undo and no copy of this anywhere.
         if (del.dataset.armed) { deleteMap(m.id); card.remove(); return; }
         del.dataset.armed = '1';
-        del.textContent = 'Really?';
+        del.textContent = t('menu.really');
         del.classList.add('danger');
       };
       row.append(ed, del);
@@ -285,8 +286,8 @@ export function showMenu(): Promise<MenuChoice> {
 
     const make = document.createElement('div');
     make.className = 'map make';
-    make.innerHTML = '<h3>+ Draw your own</h3>'
-      + '<p>Start from bare desert and paint the ground and hills yourself.</p>';
+    make.innerHTML = `<h3>${t('menu.drawOwn')}</h3>`
+      + `<p>${t('menu.drawBlurb')}</p>`;
     make.onclick = () => {
       root.remove(); style.remove();
       resolve({ kind: 'edit', edit: null });
@@ -296,8 +297,13 @@ export function showMenu(): Promise<MenuChoice> {
 
     const go = document.createElement('button');
     go.className = 'go';
-    go.textContent = 'CHOOSE LORDS →';
-    const leave = () => { root.remove(); style.remove(); };
+    go.textContent = t('menu.chooseLords');
+    const onLocale = () => { location.reload(); };
+    const leave = () => {
+      window.removeEventListener(LOCALE_EVENT, onLocale);
+      root.remove(); style.remove();
+    };
+    window.addEventListener(LOCALE_EVENT, onLocale);
     go.onclick = async () => {
       // Page one picks the ground; page two decides who is standing on it.
       // The map list stays alive underneath so "another map" costs nothing --
@@ -323,7 +329,7 @@ export function showMenu(): Promise<MenuChoice> {
       if (!ok || !document.body.contains(root)) return;
       const mpBtn = document.createElement('button');
       mpBtn.className = 'go alt';
-      mpBtn.textContent = resumableMatchId() ? 'RESUME MULTIPLAYER →' : 'MULTIPLAYER →';
+      mpBtn.textContent = resumableMatchId() ? t('menu.resumeMp') : t('menu.multiplayerBtn');
       mpBtn.onclick = () => { leave(); resolve({ kind: 'multiplayer' }); };
       acts.appendChild(mpBtn);
       // Replit integration: an invitation link goes straight to the room. The
@@ -345,17 +351,17 @@ export function showMenu(): Promise<MenuChoice> {
       const wrap = document.createElement('div');
       wrap.className = 'saves';
       const h4 = document.createElement('h4');
-      h4.textContent = 'Or continue a saved game';
+      h4.textContent = t('menu.continue');
       wrap.appendChild(h4);
       for (const info of saved) {
         const row = document.createElement('div');
         row.className = 'slot';
         const who = document.createElement('div');
-        who.innerHTML = `<b>${isAutosave(info.slot) ? 'Autosave' : `${info.slot}.`}</b>` +
+        who.innerHTML = `<b>${isAutosave(info.slot) ? t('menu.autosave') : `${info.slot}.`}</b>` +
           ` ${info.save!.map.name} — ${playTime(info.save!.elapsed)}` +
           `<div class="when">${savedWhen(info.save!.savedAt)}</div>`;
         const btn = document.createElement('button');
-        btn.textContent = 'Load';
+        btn.textContent = t('menu.load');
         btn.onclick = () => {
           setBootIntent({ kind: 'load', slot: info.slot });
           location.reload();
@@ -378,9 +384,9 @@ export function showMenu(): Promise<MenuChoice> {
     if (isSignedIn() && currentUser()) {
       const who = document.createElement('div');
       who.className = 'note';
-      who.innerHTML = `Signed in as <b>${escapeHtml(currentUser()!)}</b> — your saves are your own. `;
+      who.innerHTML = t('menu.signedIn', { name: escapeHtml(currentUser()!) }).replace(escapeHtml(currentUser()!), `<b>${escapeHtml(currentUser()!)}</b>`) + ' ';
       const out = document.createElement('a');
-      out.textContent = 'Sign out';
+      out.textContent = t('menu.signOut');
       out.style.color = 'var(--gold, #f0c869)';
       out.style.cursor = 'pointer';
       out.onclick = async () => { await logout(); location.reload(); };
@@ -390,24 +396,27 @@ export function showMenu(): Promise<MenuChoice> {
 
     const note = document.createElement('div');
     note.className = 'note';
-    note.textContent = 'Esc in game to pause, save, load or leave. '
-                     + 'The first load takes a moment while the sprites are read.';
+    note.textContent = t('menu.hint') + ' ' + t('menu.hint2');
     root.appendChild(note);
 
     // Credit and help for this import. Links are relative to the base path.
     // Replit integration: in English like the rest of the UI (it was the one
     // Portuguese block on an English screen). The compatibility page itself
     // is still in Portuguese, and the link says so.
+    const settings = document.createElement('div');
+    settings.style.cssText = 'width:min(420px,92vw);margin:8px auto 0';
+    settings.appendChild(languageControl());
+    root.appendChild(settings);
+
     const credit = document.createElement('details');
     credit.className = 'credit';
-    credit.innerHTML = '<summary>Credits &amp; help</summary>'
-      + '<p>Fiefdom is an open-source game by halvar20000, imported with no gameplay changes. '
-      + 'The original lobby has no private rooms or invites. '
-      + 'Play on Mac has not been verified yet.</p>'
-      + '<p><a href="compatibilidade.html" hreflang="pt-BR">Compatibility (Portuguese)</a>'
-      + '<a href="LICENSE">License</a>'
-      + '<a href="source.tar.gz">Source code</a>'
-      + '<a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">Original on GitHub</a></p>';
+    credit.innerHTML = `<summary>${t('menu.credits')}</summary>`
+      + `<p>${t('menu.creditsBody')}</p>`
+      + `<p><a href="compatibilidade.html" hreflang="pt-BR">${t('menu.compat')}</a>`
+      + `<a href="LICENSE">${t('menu.license')}</a>`
+      + `<a href="source.tar.gz">${t('menu.source')}</a>`
+      + `<a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">${t('menu.original')}</a></p>`;
     root.appendChild(credit);
+
   });
 }

@@ -1,5 +1,6 @@
 import { VERSION, BUILD } from '../game/version';
 import { isServerBacked } from '../game/backend';
+import { t } from '../i18n';
 
 /**
  * A bug report that arrives already filled in.
@@ -79,7 +80,7 @@ export function rendererString(gl: WebGLRenderingContext | WebGL2RenderingContex
 export function bugReportLink(ctx: () => ReportContext): HTMLElement {
   const a = document.createElement('a');
   a.className = 'verline';
-  a.textContent = 'Report a bug';
+  a.textContent = t('bugreport.link');
   a.title = 'Opens a GitHub issue with the version and build already filled in';
   a.target = '_blank';
   a.rel = 'noopener';

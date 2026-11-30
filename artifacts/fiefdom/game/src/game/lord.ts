@@ -5,6 +5,7 @@ import {
   type Resource,
 } from './defs';
 import type { Army, Soldier } from './army';
+import { t } from '../i18n/locale';
 
 /** One of the lord's buildings, as the world hands it over. */
 export interface LordBuilding {
@@ -643,9 +644,7 @@ export class Lord {
     this.sinceWave = 0;
     this.wavesSent++;
     this.siegeOn = siege ? target : null;
-    this.world.notify(siege
-      ? `The enemy lord lays siege to your walls — ${sent} strong!`
-      : `The enemy lord marches on you — ${sent} strong!`);
+    this.world.notify(t(siege ? 'lord.siege' : 'lord.march', { n: sent }));
     return sent;
   }
 

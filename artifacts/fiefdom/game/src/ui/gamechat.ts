@@ -15,6 +15,7 @@
  */
 
 import type { MatchRuntime } from '../net/match';
+import { t, noteText, LOCALE_EVENT } from '../i18n';
 
 const CSS = `
 #mchat {
@@ -81,8 +82,8 @@ export function showMatchChat(mp: MatchRuntime): { tick(): void; remove(): void 
   root.id = 'mchat';
   root.innerHTML = `
     <div class="lines" id="mc-lines"></div>
-    <div class="bar"><span class="dot" id="mc-dot"></span><span id="mc-hint">ENTER TO TALK</span></div>
-    <input id="mc-in" maxlength="300" placeholder="Say something…" hidden>`;
+    <div class="bar"><span class="dot" id="mc-dot"></span><span id="mc-hint">${t('chat.enter')}</span></div>
+    <input id="mc-in" maxlength="300" placeholder="${t('chat.placeholder')}" hidden>`;
   document.body.appendChild(root);
 
   const linesEl = root.querySelector<HTMLDivElement>('#mc-lines')!;
@@ -129,6 +130,14 @@ export function showMatchChat(mp: MatchRuntime): { tick(): void; remove(): void 
   input.addEventListener('keyup', e => e.stopPropagation());
   input.addEventListener('keypress', e => e.stopPropagation());
 
+  const onLocale = () => {
+    shown = 0;
+    rows = [];
+    dirty = true;
+    input.placeholder = t('chat.placeholder');
+  };
+  window.addEventListener(LOCALE_EVENT, onLocale);
+
   const tick = () => {
     // New lines out of the runtime's rolling buffer.
     while (shown < mp.chat.length) {
@@ -137,7 +146,7 @@ export function showMatchChat(mp: MatchRuntime): { tick(): void; remove(): void 
         // Replit integration: the server's own notices (someone dropped, came
         // back) in the panel's quieter system style.
         html: line.sys
-          ? `<span class="sys">${escapeHtml(line.text)}</span>`
+          ? `<span class="sys">${escapeHtml(line.k ? noteText(line) : line.text)}</span>`
           : `<b>${escapeHtml(line.from)}</b> ${escapeHtml(line.text)}`,
         at: performance.now(),
       });
@@ -157,13 +166,14 @@ export function showMatchChat(mp: MatchRuntime): { tick(): void; remove(): void 
 
     const bad = !mp.connected;
     dot.classList.toggle('bad', bad);
-    hint.textContent = bad ? 'CONNECTION LOST — RECONNECTING' : 'ENTER TO TALK';
+    hint.textContent = bad ? t('chat.lost') : t('chat.enter');
   };
 
   return {
     tick,
     remove() {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener(LOCALE_EVENT, onLocale);
       root.remove();
       style.remove();
     },

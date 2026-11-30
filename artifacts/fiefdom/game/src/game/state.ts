@@ -4,12 +4,13 @@ import {
   INN_CAPACITY, ALE_PER_PERSON_PER_MIN, ALE_POPULARITY_MAX,
   RELIGION_POPULARITY_MAX, HEALTH_POPULARITY_MAX,
   BEAUTY_CAP, BEAUTY_PER, SPEED_LEVELS, NORMAL_SPEED,
-  RESOURCE_LABELS, STOCKPILE_TILE_CAPACITY, STOCKPILE_LEVELS,
+  STOCKPILE_TILE_CAPACITY, STOCKPILE_LEVELS,
   GRANARY_TILE_CAPACITY, ARMOURY_CAPACITY, WEAPON_RESOURCES, storeOf, STORE_LABELS,
   type BuildingDef, type RationLevel, type Resource, type Store, type TradeOrder,
 } from './defs';
 import { Ledger } from './ledger';
 import { StoreLayout } from './stores';
+import { t, tn } from '../i18n/locale';
 
 export interface PlacedBuilding {
   id: number;
@@ -621,8 +622,8 @@ export class GameState {
         if (n <= 0) {
           // Distinguish the two, or a full yard reads as bankruptcy.
           this.notify(room <= 0
-            ? `No room in the ${storeOf(r)} for ` + RESOURCE_LABELS[r].toLowerCase()
-            : 'Not enough gold to buy', 'warn');
+            ? t('notice.noRoomFor', { store: t(`storeNoun.${storeOf(r)}`), resource: tn(`res.${r}`, 2) })
+            : t('notice.notEnoughGoldBuy'), 'warn');
           continue;
         }
         const cost = n * buyPrice;
@@ -675,7 +676,7 @@ export class GameState {
     if (put <= 0) {
       const where = STORE_LABELS[needed];
       this.notify(
-        `${where} is full — nowhere to put ${RESOURCE_LABELS[resource].toLowerCase()}`,
+        t('notice.storeFullPut', { where, resource: tn(`res.${resource}`, 2) }),
         'warn');
       return false;
     }
@@ -811,7 +812,7 @@ export class GameState {
 
     this.tickTrade(dt);
 
-    if (starving) this.notify('Your people are starving!', 'warn');
+    if (starving) this.notify(t('notice.starving'), 'warn');
   }
 
   /** Pull a worker off a building when the population shrinks below staffing. */

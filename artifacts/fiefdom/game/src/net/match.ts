@@ -37,6 +37,7 @@ import type { Difficulty } from '../game/lord';
 import { bannerOf } from '../game/banners';
 import { lordName, seededRng, hashString } from '../game/names';
 import { clearMatchResume } from './resume';
+import { noteText } from '../i18n';
 
 /**
  * Teams for the AI lords, well clear of the 1..8 a human can pick.
@@ -96,7 +97,8 @@ export class MatchRuntime {
   /** Players who have finished, and how. Drained by the game to report it. */
   readonly finished: { slot: number; win: boolean }[] = [];
   /** Lines for the in-game chat panel. */
-  readonly chat: { from: string; text: string; at: number; sys?: boolean }[] = [];
+  readonly chat: { from: string; text: string; at: number; sys?: boolean;
+                   k?: string; p?: Record<string, string | number> }[] = [];
   /**
    * Replit integration: the server's notices during the match -- a player lost
    * their connection, came back, left -- for the game to put on screen. They
@@ -323,12 +325,17 @@ export class MatchRuntime {
 
   private receive(msg: { t: string } & Record<string, unknown>): void {
     if (msg.t === 'note') {
-      const text = String(msg.msg);
-      this.chat.push({ from: '', text, at: Date.now(), sys: true });
+      const key = typeof msg.k === 'string' ? msg.k : undefined;
+      const params = (msg.p && typeof msg.p === 'object')
+        ? msg.p as Record<string, string | number> : undefined;
+      const text = noteText({ msg: String(msg.msg ?? ''), k: key, p: params });
+      this.chat.push({ from: '', text, at: Date.now(), sys: true, k: key, p: params });
       if (this.chat.length > 80) this.chat.shift();
       // A toast about yourself ("you are back") is noise; the chat line stays.
       const me = this.players.find(p => p.slot === this.you)?.username;
-      if (!me || !text.startsWith(`${me} `)) this.notices.push(text);
+      const aboutMe = (params && me && String(params.name) === me)
+        || (!!me && text.startsWith(`${me} `));
+      if (!me || !aboutMe) this.notices.push(text);
       return;
     }
     if (msg.t === 'wait') {

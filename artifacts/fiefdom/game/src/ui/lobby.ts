@@ -20,6 +20,7 @@ import { lordScreen, type SeatPlan } from './lords';
 import { net } from '../net/socket';
 import type { LobbyRow, MatchView, MatchMode, ServerMessage } from '../net/protocol';
 import { me, logout, type Account } from '../net/session';
+import { t, noteText } from '../i18n';
 
 const CSS = `
 #lobby {
@@ -198,36 +199,35 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
       const rows = matches.map(m => `
         <div class="row">
           <span class="nm">${escapeHtml(m.name)}</span>
-          <span class="meta">${escapeHtml(m.map)} · ${m.mode === 'coop' ? 'co-op' : 'versus'}
-            · ${m.ai} AI · ${m.players}/${m.max}</span>
+          <span class="meta">${escapeHtml(m.map)} · ${m.mode === 'coop' ? t('lobby.coopLower') : t('lobby.versus')}
+            · ${t('lobby.aiCount', { n: m.ai })} · ${m.players}/${m.max}</span>
           <button data-join="${m.id}" ${m.players >= m.max || m.state !== 'lobby'
-            ? 'disabled' : ''}>${m.state === 'lobby' ? 'Join' : 'In progress'}</button>
+            ? 'disabled' : ''}>${m.state === 'lobby' ? t('lobby.join') : t('lobby.inProgress')}</button>
         </div>`).join('');
 
       body.innerHTML = `
         <div class="panel">
-          <h3>OPEN MATCHES</h3>
-          ${rows || `<div class="empty">Nobody is waiting. Start one below —
-            the others will see it the moment you do.</div>`}
+          <h3>${t('lobby.openMatches')}</h3>
+          ${rows || `<div class="empty">${t('lobby.nobodyWaiting')}</div>`}
         </div>
         <div class="panel">
-          <h3>JOIN WITH INVITE</h3>
+          <h3>${t('lobby.joinInvite')}</h3>
           <div class="say">
             <input type="text" id="lb-invite" maxlength="500"
-              placeholder="Paste an invitation link or code">
-            <button id="lb-join-invite">JOIN</button>
+              placeholder="${t('lobby.pasteInvite')}">
+            <button id="lb-join-invite">${t('lobby.joinInviteBtn')}</button>
           </div>
-          <div class="invite-help">Invitation links are private. Only share them with the player you want to invite.</div>
+          <div class="invite-help">${t('lobby.inviteHelp')}</div>
         </div>
         <div class="panel">
-          <h3>START A MATCH</h3>
+          <h3>${t('lobby.startMatch')}</h3>
           <div class="fields">
             <div>
-              <label for="lb-name">Name</label>
+              <label for="lb-name">${t('lobby.name')}</label>
               <input type="text" id="lb-name" maxlength="40" value="${escapeHtml(form.name)}">
             </div>
             <div>
-              <label for="lb-map">Map</label>
+              <label for="lb-map">${t('lobby.map')}</label>
               <select id="lb-map">${maps.map(m =>
                 `<option value="${escapeHtml(m.id)}"${m.id === form.mapId ? ' selected' : ''}
                   >${escapeHtml(m.name)}</option>`).join('')}</select>
@@ -508,21 +508,21 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
           redraw();
           return;
         case 'note':
-          lines.push({ who: null, text: msg.msg });
+          lines.push({ who: null, text: noteText(msg) });
           if (lines.length > 100) lines.shift();
           redraw();
           return;
-        case 'err': error = msg.msg; redraw(); return;
+        case 'err': error = noteText(msg); redraw(); return;
         case 'begin': finish({ match: msg.match, you: msg.you, rejoin: !!msg.rejoin }); return;
       }
     });
 
     const offStatus = net.onStatus((s, detail) => {
       dot.className = `dotstate ${s === 'open' ? '' : s === 'connecting' ? 'wait' : 'bad'}`;
-      state.textContent = s === 'open' ? 'connected'
-        : s === 'connecting' ? 'connecting…'
-        : s === 'lost' ? `${detail ?? 'connection lost'} — retrying…`
-        : 'offline';
+      state.textContent = s === 'open' ? t('lobby.connected')
+        : s === 'connecting' ? t('lobby.connecting')
+        : s === 'lost' ? t('lobby.lostRetry', { detail: detail ?? t('lobby.connectionLost') })
+        : t('lobby.offline');
       if (s === 'open') {
         net.send({ t: 'sub' });
         if (pendingInvite) {

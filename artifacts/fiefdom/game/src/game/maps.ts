@@ -16,6 +16,7 @@
  */
 
 /** How a map bends the generator. 0 is the default world. */
+import { t } from '../i18n/locale';
 export interface MapSettings {
   seed: number;
   /** Positive = greener. Lowers the moisture thresholds for grass. */
@@ -104,17 +105,17 @@ export interface MapDef extends MapSettings {
 export function ratings(m: MapDef): { label: string; value: number }[] {
   const clamp = (n: number) => Math.max(0, Math.min(4, Math.round(n)));
   return [
-    { label: 'Farmland', value: clamp(2 + m.green * 28) },
-    { label: 'Stone',    value: clamp(2 + m.rock * 26) },
-    { label: 'Timber',   value: clamp(m.trees * 2) },
-    { label: 'Marsh',    value: clamp(2 + m.marsh * 26) },
-    { label: 'Water',    value: clamp((m.river ?? 0) * 130
+    { label: t('map.rating.farmland'), value: clamp(2 + m.green * 28) },
+    { label: t('map.rating.stone'),    value: clamp(2 + m.rock * 26) },
+    { label: t('map.rating.timber'),   value: clamp(m.trees * 2) },
+    { label: t('map.rating.marsh'),    value: clamp(2 + m.marsh * 26) },
+    { label: t('map.rating.water'),    value: clamp((m.river ?? 0) * 130
                                      + (m.lakes ?? 0) * 22 + (m.coast ?? 0) * 12) },
     // Relief reads the height of the land and the ways it is broken up:
     // taller tiers, dune ridges, and a finer grain than the default all make
     // for ground you have to build around. A coarser grain does not count
     // against it -- broad plateaus are still plateaus.
-    { label: 'Relief',   value: clamp(((m.relief ?? 1) - 0.3) * 2.6
+    { label: t('map.rating.relief'),   value: clamp(((m.relief ?? 1) - 0.3) * 2.6
                                      + (m.dunes ?? 0) * 1.2
                                      + Math.max(0, (m.grain ?? 1) - 1)) },
   ];

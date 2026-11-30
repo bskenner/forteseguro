@@ -76,9 +76,20 @@ export const RESOURCE_LABELS: Record<Resource, string> = {
  * avoid "20g + 1 spears". One place, so the two cannot disagree and a new good
  * gets it for free.
  */
-export function goodName(r: Resource, n: number): string {
+type GoodNameFn = (r: Resource, n: number) => string;
+
+let goodNameFn: GoodNameFn = (r, n) => {
   const label = RESOURCE_LABELS[r].toLowerCase();
   return n === 1 && label.endsWith('s') ? label.slice(0, -1) : label;
+};
+
+export function goodName(r: Resource, n: number): string {
+  return goodNameFn(r, n);
+}
+
+/** The i18n layer replaces the English plural rule with per-locale forms. */
+export function setGoodName(fn: GoodNameFn): void {
+  goodNameFn = fn;
 }
 
 /** Where a produced good is delivered. */

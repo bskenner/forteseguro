@@ -12,6 +12,7 @@
  * for.
  */
 
+import { getLocale } from '../i18n';
 export type SoundName =
   | 'place' | 'demolish' | 'recruit' | 'hit' | 'destroy'
   | 'notice' | 'warn' | 'coin' | 'fire';
@@ -407,6 +408,7 @@ export class Audio {
     u.rate = 1.05;
     u.pitch = urgent ? 0.9 : 1.0;
     u.volume = Math.min(1, this.volume);
+    u.lang = getLocale() === 'pt-BR' ? 'pt-BR' : 'en-US';
     synth.speak(u);
   }
 
