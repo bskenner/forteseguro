@@ -27,6 +27,7 @@ import { Placement, type PlacementWorld } from './game/placement';
 import { Hud } from './ui/hud';
 import { showMenu } from './ui/menu';
 import { createLoadingBar } from './ui/loadingBar';
+import { waitForMatchStart } from './ui/startGate';
 import { GraphicsQuality, GRAPHICS_EVENT, type GraphicsMode } from './engine/quality';
 import { showEditor } from './ui/editor';
 import { applyCustomMap, hashVariant, type CustomMap } from './game/custom';
@@ -4769,6 +4770,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   function netApply(): void {
     const { hits, felled, fires: lit, finished } = mp!.drain();
 
+    // Replit integration: the server's notices (a player lost the connection,
+    // is back, left) as the game's own toasts as well as in the chat panel.
+    for (const text of mp!.notices.splice(0)) {
+      state.notify(text, /lost|left|did not/i.test(text) ? 'warn' : 'info');
+    }
+
     for (const h of hits) {
       const side = mp!.local(h.g);
       if (h.kind === 'b') {
@@ -6255,6 +6262,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     match: () => mp && {
       you: mp.you, host: mp.host, mode: mp.mode,
       mine: mp.mine, rivals: mp.rivalSides, connected: mp.connected,
+      started: mp.started,
       factions: factions.map(f => ({
         id: f.id, gside: f.gside, name: f.name, net: f.net,
         defeated: f.defeated, buildings: f.buildings.length,
@@ -6324,6 +6332,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     drawScene();
   }
 
+  // Replit integration: a synchronised start. Both players' clocks begin
+  // when the server says go -- once everyone has loaded -- instead of each
+  // the moment its own download finished, which handed whoever loaded
+  // faster a head start of however long the other's download took.
+  if (mp) await waitForMatchStart(mp, bar);
+
   loading.classList.add('done');
   // The prepared world is already on the canvas. Do not redraw that same
   // frame throughout the fade: on a software GPU those redundant draws can
@@ -6331,6 +6345,11 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // No animations (e.g. reduced motion) resolves immediately; cancellation
   // must also start the loop rather than leave the game frozen.
   await Promise.allSettled(loading.getAnimations().map(a => a.finished));
+  // Replit integration: the clock starts now. `last` was set while the world
+  // was being built, so the first frame used to swallow the whole load (or
+  // the wait for the other players) as one long step -- up to MAX_FRAME_DT of
+  // game time in a single frame, and a head start over whoever waited less.
+  last = performance.now();
   requestAnimationFrame(frame);
 }
 

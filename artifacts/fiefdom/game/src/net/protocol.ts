@@ -15,6 +15,19 @@
  */
 
 import type { MapDef } from '../game/maps';
+
+/**
+ * Replit integration: the protocol revision.
+ *
+ * 1 is the original. 2 adds the synchronised start (`loaded` / `wait` / `go`).
+ * The server says its revision in `hello`, and a client says its own with a
+ * `proto` message, which it only sends to a server that announced 2 or more --
+ * an older server would answer an unknown message with an error. Everything
+ * else is unchanged, so the four combinations all work: a new client on an old
+ * server starts as soon as it has loaded (as before), and a new server never
+ * waits for an old client that cannot say it has loaded.
+ */
+export const PROTOCOL = 2;
 import type { Difficulty } from '../game/lord';
 
 /** Free-for-all, or humans against the AI lords together. */
@@ -77,12 +90,16 @@ export type ClientMessage =
   | { t: 'chat'; text: string }
   | { t: 'start'; seats: { x: number; z: number }[] }
   | { t: 'over'; win: boolean }
+  /** Protocol 2: which revision this client speaks. Sent after `hello`. */
+  | { t: 'proto'; v: number }
+  /** Protocol 2: this client has loaded the match and is ready to start. */
+  | { t: 'loaded' }
   | ({ t: 'sim' } & SimMessage);
 
 // --- what the server sends ---------------------------------------------------
 
 export type ServerMessage =
-  | { t: 'hello'; user: { id: string; username: string } }
+  | { t: 'hello'; user: { id: string; username: string }; proto?: number }
   | { t: 'invite'; token: string }
   | { t: 'lobby'; matches: LobbyRow[] }
   | { t: 'match'; match: MatchView | null }
@@ -91,6 +108,13 @@ export type ServerMessage =
   | { t: 'err'; msg: string }
   | { t: 'begin'; match: MatchView; you: number; rejoin?: boolean }
   | { t: 'out'; slot: number; win: boolean }
+  /** Protocol 2: still loading, by name. Sent to those who have finished. */
+  | { t: 'wait'; for: string[] }
+  /**
+   * Protocol 2: everybody is loaded (or the server stopped waiting): start the
+   * clock now. `late` when the match had already started -- a rejoin.
+   */
+  | { t: 'go'; late?: boolean }
   | ({ t: 'sim'; from: number } & SimMessage);
 
 // --- the simulation messages -------------------------------------------------

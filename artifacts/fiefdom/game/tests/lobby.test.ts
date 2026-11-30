@@ -85,3 +85,72 @@ test('friendly-fire hit reports are dropped in co-op matches', () => {
   });
   assert.equal(guest.conn.messages.some(message => message.t === 'sim'), false);
 });
+
+// --- the synchronised start (protocol 2) -------------------------------------
+
+function startedPair2(hostProto = 2, guestProto = 2) {
+  const lobby = new Lobby();
+  const host = connection();
+  const guest = connection();
+  lobby.attach(host.conn, { id: 'host-id', username: 'host' });
+  lobby.attach(guest.conn, { id: 'guest-id', username: 'guest' });
+  if (hostProto >= 2) host.send({ t: 'proto', v: hostProto });
+  if (guestProto >= 2) guest.send({ t: 'proto', v: guestProto });
+  host.send({
+    t: 'create', name: 'sync test', map: { name: 'test map', seed: 1 },
+    mode: 'versus', aiLords: 0, maxPlayers: 2, difficulty: 'normal', private: true,
+  });
+  const invite = host.conn.messages.find(m => m.t === 'invite') as { token: string };
+  guest.send({ t: 'joinInvite', invite: invite.token });
+  guest.send({ t: 'ready', on: true });
+  host.send({ t: 'start', seats: [{ x: 10, z: 10 }, { x: 20, z: 20 }] });
+  return { lobby, host, guest };
+}
+
+const said = (c: ReturnType<typeof connection>, t: string) => c.conn.messages.filter(m => m.t === t);
+
+test('hello announces the protocol revision', () => {
+  const { host } = startedPair2();
+  assert.equal((said(host, 'hello')[0] as { proto: number }).proto, 2);
+});
+
+test('nobody starts until everybody has loaded, then both start together', () => {
+  const { host, guest } = startedPair2();
+  host.send({ t: 'loaded' });
+  assert.equal(said(host, 'go').length, 0);
+  assert.deepEqual((said(host, 'wait').at(-1) as { for: string[] }).for, ['guest']);
+  guest.send({ t: 'loaded' });
+  assert.equal(said(host, 'go').length, 1);
+  assert.equal(said(guest, 'go').length, 1);
+});
+
+test('a client on the old protocol is not waited for', () => {
+  const { host, guest } = startedPair2(2, 1);
+  host.send({ t: 'loaded' });
+  assert.equal(said(host, 'go').length, 1);
+  assert.equal(said(guest, 'go').length, 1);   // harmless to an old client: ignored
+});
+
+test('loading after the start (a rejoin) is told to go at once', () => {
+  const { host, guest } = startedPair2();
+  host.send({ t: 'loaded' });
+  guest.send({ t: 'loaded' });
+  guest.conn.messages.length = 0;
+  guest.send({ t: 'loaded' });
+  assert.deepEqual(said(guest, 'go'), [{ t: 'go', late: true }]);
+});
+
+test('a dropped connection mid-match is reported as such, and the return too', () => {
+  const { lobby, host, guest } = startedPair2();
+  host.send({ t: 'loaded' });
+  guest.send({ t: 'loaded' });
+  guest.conn.onClose?.();
+  const notes = said(host, 'note').map(n => (n as { msg: string }).msg);
+  assert.match(notes.at(-1)!, /guest lost the connection/);
+  const again = connection();
+  lobby.attach(again.conn, { id: 'guest-id', username: 'guest' });
+  const match = host.conn.messages.filter(m => m.t === 'match').at(-1) as { match: { id: string } };
+  again.send({ t: 'join', id: match.match.id });
+  assert.match((said(host, 'note').at(-1) as { msg: string }).msg, /guest is back/);
+  assert.equal(said(again, 'begin').length, 1);
+});

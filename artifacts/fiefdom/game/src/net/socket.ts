@@ -15,6 +15,7 @@
  */
 
 import type { ClientMessage, ServerMessage } from './protocol';
+import { PROTOCOL } from './protocol';
 import {
   clearMatchResume, rememberMatch, resumableMatchId,
 } from './resume';
@@ -39,6 +40,8 @@ export class Net {
   private rejoinId: string | null = resumableMatchId();
   private rejoinPending = false;
   private lastError = '';
+  /** The server's protocol revision, from its last `hello`. 1 if it did not say. */
+  serverProto = 1;
 
   status: NetStatus = 'off';
 
@@ -76,7 +79,13 @@ export class Net {
       let msg: ServerMessage;
       try { msg = JSON.parse(String(ev.data)) as ServerMessage; }
       catch { return; }
-      if (msg.t === 'hello') this.greeted = true;
+      if (msg.t === 'hello') {
+        this.greeted = true;
+        this.serverProto = Number(msg.proto) || 1;
+        // Only to a server that knows the word: an older one answers an
+        // unknown message with an `err`, which the lobby would show.
+        if (this.serverProto >= 2) this.send({ t: 'proto', v: PROTOCOL });
+      }
       // Remember the seat ourselves, so a reconnect does not depend on the UI
       // still being on screen to tell us.
       if (msg.t === 'match') {

@@ -25,6 +25,15 @@ const EMPTY_GRACE_MS = 60_000;
 const MAX_CHAT = 300;
 const MAX_NAME = 40;
 const MAX_HIT_DAMAGE = 256;
+/**
+ * Replit integration: protocol revision 2 adds the synchronised start. See
+ * src/net/protocol.ts for how old and new clients and servers meet.
+ */
+export const PROTOCOL = 2;
+/** The longest a started match waits for everyone to finish loading. */
+export const START_WAIT_MS = 300_000;
+/** A player who drops while the others wait gets this long to come back. */
+export const START_DROP_GRACE_MS = 15_000;
 
 let nextMatchId = 1;
 
@@ -118,7 +127,7 @@ export class Lobby {
   attach(conn, account) {
     conn.data.account = account;
     conn.data.matchId = null;
-    conn.send({ t: 'hello', user: { id: account.id, username: account.username } });
+    conn.send({ t: 'hello', user: { id: account.id, username: account.username }, proto: PROTOCOL });
     conn.onMessage = msg => this.#dispatch(conn, msg);
     conn.onClose = () => this.#gone(conn);
   }
@@ -162,15 +171,27 @@ export class Lobby {
       }
     }
 
-    this.#note(m, `${p.username} left.`);
+    // Replit integration: in a running match a dropped socket is not a
+    // departure -- the seat and the castle are kept for them -- so say which
+    // it was. The game shows this to the others (it used to drop notices).
+    this.#note(m, m.state === 'playing' && !intentional
+      ? `${p.username} lost the connection. Their castle stands while they reconnect.`
+      : `${p.username} left.`);
     this.#pushMatch(m);
     if (m.players.includes(p) && !m.players.some(x => x.here)) {
       this.#sweepLater(m, p);
+    }
+    // Someone the others are waiting on to finish loading has gone: give them
+    // a moment to come back, then stop waiting for them.
+    if (m.state === 'playing' && (m.goAt === null || m.goAt === undefined) && m.loaded) {
+      const t = setTimeout(() => this.#checkGo(m), START_DROP_GRACE_MS);
+      t.unref?.();
     }
   }
 
   #deleteMatch(m) {
     this.#matches.delete(m.id);
+    clearTimeout(m.goTimer);
     for (const timer of this.#sweepTimers.get(m.id)?.values() ?? []) {
       clearTimeout(timer);
     }
@@ -248,6 +269,8 @@ export class Lobby {
       case 'join': return this.#join(conn, msg, fail);
       case 'joinInvite': return this.#joinInvite(conn, msg, fail);
       case 'leave': return this.#leave(conn);
+      case 'proto': conn.data.proto = Number(msg.v) || 1; return;
+      case 'loaded': return this.#loaded(conn);
       case 'ready': return this.#seatChange(conn, p => { p.ready = !!msg.on; });
       case 'team': return this.#seatChange(conn, p => {
         const t = Number(msg.team);
@@ -411,6 +434,12 @@ export class Lobby {
     m.seats = seats.slice(0, want).map(s => ({ x: Math.round(s.x), z: Math.round(s.z) }));
     m.state = 'playing';
     m.startedAt = Date.now();
+    // The clocks start together, when everybody has loaded (#loaded), or
+    // when the server stops waiting.
+    m.loaded = new Set();
+    m.goAt = null;
+    m.goTimer = setTimeout(() => this.#go(m), START_WAIT_MS);
+    m.goTimer.unref?.();
 
     for (const x of m.players) {
       if (!x.here) continue;
@@ -418,6 +447,43 @@ export class Lobby {
       this.#watchers.delete(x.conn);
     }
     this.#pushLobby();
+  }
+
+  // --- the synchronised start (protocol 2) -----------------------------------
+
+  /** A player has loaded the match. Start when nobody else is still loading. */
+  #loaded(conn) {
+    const [m, p] = this.#mine(conn);
+    if (!m || !p || m.state !== 'playing') return;
+    // Already under way: a rejoin, or someone the server stopped waiting for.
+    if (m.goAt !== null && m.goAt !== undefined) { conn.send({ t: 'go', late: true }); return; }
+    m.loaded ??= new Set();
+    m.loaded.add(p.slot);
+    this.#checkGo(m);
+  }
+
+  /** Who is present, speaks protocol 2, and has not said they have loaded. */
+  #stillLoading(m) {
+    return m.players.filter(x => x.here && !x.out
+      && (x.conn?.data?.proto ?? 1) >= 2 && !m.loaded?.has(x.slot));
+  }
+
+  #checkGo(m) {
+    if (m.state !== 'playing' || (m.goAt !== null && m.goAt !== undefined)) return;
+    const waiting = this.#stillLoading(m);
+    if (!waiting.length) { this.#go(m); return; }
+    const text = JSON.stringify({ t: 'wait', for: waiting.map(x => x.username) });
+    for (const x of m.players) if (x.here && m.loaded?.has(x.slot)) x.conn.sendRaw(text);
+  }
+
+  #go(m) {
+    if (m.goAt !== null && m.goAt !== undefined) return;
+    if (this.#matches.get(m.id) !== m) return;
+    m.goAt = Date.now();
+    clearTimeout(m.goTimer);
+    m.goTimer = null;
+    const text = JSON.stringify({ t: 'go' });
+    for (const x of m.players) if (x.here) x.conn.sendRaw(text);
   }
 
   /**

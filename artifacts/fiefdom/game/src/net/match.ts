@@ -96,7 +96,20 @@ export class MatchRuntime {
   /** Players who have finished, and how. Drained by the game to report it. */
   readonly finished: { slot: number; win: boolean }[] = [];
   /** Lines for the in-game chat panel. */
-  readonly chat: { from: string; text: string; at: number }[] = [];
+  readonly chat: { from: string; text: string; at: number; sys?: boolean }[] = [];
+  /**
+   * Replit integration: the server's notices during the match -- a player lost
+   * their connection, came back, left -- for the game to put on screen. They
+   * used to arrive and be dropped, so an opponent vanishing looked exactly
+   * like an opponent doing nothing.
+   */
+  readonly notices: string[] = [];
+  /** Protocol 2: who the server says is still loading. */
+  waitingFor: string[] = [];
+  /** Protocol 2: the server's `go` has arrived (or is not coming: old server). */
+  started = false;
+  private loadedSent = false;
+  private startFns = new Set<(late: boolean) => void>();
   /** Set when the connection drops, so the game can say so on screen. */
   connected = true;
 
@@ -125,6 +138,23 @@ export class MatchRuntime {
 
     this.stop = net.on(msg => this.receive(msg));
     net.onStatus(s => { this.connected = s === 'open'; });
+  }
+
+  /**
+   * Protocol 2: say this client has finished loading. Returns false on an
+   * older server, which has no synchronised start -- the caller just begins.
+   */
+  announceLoaded(): boolean {
+    if (this.net.serverProto < 2) { this.started = true; return false; }
+    this.loadedSent = true;
+    this.net.send({ t: 'loaded' });
+    return true;
+  }
+
+  /** Called once, when the server says go. */
+  onStart(fn: (late: boolean) => void): () => void {
+    this.startFns.add(fn);
+    return () => this.startFns.delete(fn);
   }
 
   /** Done with this match: stop listening, but leave the socket for the lobby. */
@@ -292,6 +322,34 @@ export class MatchRuntime {
   // --- incoming -------------------------------------------------------------
 
   private receive(msg: { t: string } & Record<string, unknown>): void {
+    if (msg.t === 'note') {
+      const text = String(msg.msg);
+      this.chat.push({ from: '', text, at: Date.now(), sys: true });
+      if (this.chat.length > 80) this.chat.shift();
+      // A toast about yourself ("you are back") is noise; the chat line stays.
+      const me = this.players.find(p => p.slot === this.you)?.username;
+      if (!me || !text.startsWith(`${me} `)) this.notices.push(text);
+      return;
+    }
+    if (msg.t === 'wait') {
+      this.waitingFor = Array.isArray(msg.for) ? msg.for.map(String) : [];
+      return;
+    }
+    if (msg.t === 'go') {
+      if (this.started) return;
+      this.started = true;
+      this.waitingFor = [];
+      for (const fn of this.startFns) fn(!!msg.late);
+      this.startFns.clear();
+      return;
+    }
+    if (msg.t === 'begin') {
+      // The socket dropped and rejoined while we sat waiting: the server has a
+      // fresh connection that never said it was loaded. Say it again (a
+      // server that has already started answers with go at once).
+      if (this.loadedSent && !this.started) this.net.send({ t: 'loaded' });
+      return;
+    }
     if (msg.t === 'chat') {
       this.chat.push({
         from: String(msg.from), text: String(msg.text), at: Number(msg.at),

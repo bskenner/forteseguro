@@ -134,7 +134,11 @@ export function showMatchChat(mp: MatchRuntime): { tick(): void; remove(): void 
     while (shown < mp.chat.length) {
       const line = mp.chat[shown++];
       rows.push({
-        html: `<b>${escapeHtml(line.from)}</b> ${escapeHtml(line.text)}`,
+        // Replit integration: the server's own notices (someone dropped, came
+        // back) in the panel's quieter system style.
+        html: line.sys
+          ? `<span class="sys">${escapeHtml(line.text)}</span>`
+          : `<b>${escapeHtml(line.from)}</b> ${escapeHtml(line.text)}`,
         at: performance.now(),
       });
       dirty = true;
