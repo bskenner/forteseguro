@@ -559,8 +559,7 @@ export class Lord {
     for (const id of [...this.sentIds]) if (!alive.has(id)) this.sentIds.delete(id);
 
     // --- troops, only once the economy can pay for them ---
-    const at = this.world.muster();
-    this.barracksStanding = at !== null;
+    const at = this.syncBarracks();
     this.recruitClock += dt;
     if (at && this.recruitClock >= this.cfg.recruitEvery
         && this.troops.length < this.cfg.maxArmy && this.idle > 0) {
@@ -683,6 +682,19 @@ export class Lord {
   private keepGate(): void {
     const shut = this.world.gateThreatened() && this.sinceWave > 20;
     this.world.setGate(shut);
+  }
+
+  /**
+   * Recompute whether his barracks is standing from the world as it is now.
+   *
+   * `update` does this every tick, but a freshly applied save restores his
+   * buildings without running a tick, and `status()` would otherwise still
+   * say "none" until the first one.
+   */
+  syncBarracks(): { x: number; z: number } | null {
+    const at = this.world.muster();
+    this.barracksStanding = at !== null;
+    return at;
   }
 
   attackNow(): number {

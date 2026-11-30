@@ -41,7 +41,7 @@ await build({
   outExtension: { '.js': '.mjs' },
   logLevel: 'warning',
   // Vite's compile-time constants, as vite.config.ts defines them.
-  define: { '__VERSION__': '"0.0.0-test"', '__BUILD_ID__': '"test"', 'import.meta.env.DEV': 'false' },
+  define: { '__VERSION__': '"0.0.0-test"', '__BUILD_ID__': '"test"', '__UNIT_ANIMS__': 'undefined', '__SPRITE_BUNDLE__': 'false', '__ASSET_VERSION__': '""', 'import.meta.env.DEV': 'false' },
 });
 
 const built = readdirSync(out).filter(f => f.endsWith('.test.mjs')).map(f => join(out, f));

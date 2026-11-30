@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Lighting } from './lighting';
 import { ASSET_QUERY } from './assets';
 import { AssetLoadError, fetchBytes, fetchJson, fetchOptionalBytes } from './fetchRetry';
+import { shouldFetchAnim, shippedUnitAnims } from './unitAnims';
 
 /**
  * The human units as animated meshes.
@@ -78,13 +79,19 @@ export class UnitLibrary {
     // to the sprites for them; the 0 A.D. clips still play.
     const optional = async (url: string) => (await fetchOptionalBytes(url)) ?? new ArrayBuffer(0);
     const width0 = meta.bones * 3 * 4 * 4;    // bytes per frame
+    const anims = shippedUnitAnims();
+    const fetchAnim = (file: string) =>
+      shouldFetchAnim(anims, file) ? optional(`${base}/${file}${ASSET_QUERY}`)
+                                   : Promise.resolve(new ArrayBuffer(0));
     // Replit integration: ask for the Mixamo motion FIRST. Without it the
     // body is rejected below, and the old code had already downloaded its
     // mesh and its 0 A.D. motion in parallel by then -- ~700 KB per body, ~11
     // MB across the sixteen, thrown away on every load of a build (like this
-    // one) that ships no Mixamo files.
+    // one) that ships no Mixamo files. Do not even request a file this build
+    // does not ship: a 404 still lands in the console, and the atlas
+    // fallback does not need the round trip.
     const mixamo = meta.frames.mixamo > 0
-      ? await optional(`${base}/${name}.anim.bin${ASSET_QUERY}`) : new ArrayBuffer(0);
+      ? await fetchAnim(`${name}.anim.bin`) : new ArrayBuffer(0);
     const haveMixamo = mixamo.byteLength === meta.frames.mixamo * width0;
     // Without the Mixamo half a body has no idle or walk, and a man who is a
     // mesh while chopping and a sprite while walking is worse than a sprite.
@@ -92,7 +99,8 @@ export class UnitLibrary {
     if (!haveMixamo) throw new Error('no Mixamo motion on this build; drawn as sprites');
     const [mesh, zeroad] = await Promise.all([
       fetchBytes(`${base}/${name}.bin${ASSET_QUERY}`),
-      meta.frames['0ad'] > 0 ? optional(`${base}/0ad/${name}.anim.bin${ASSET_QUERY}`) : Promise.resolve(new ArrayBuffer(0)),
+      meta.frames['0ad'] > 0 ? fetchAnim(`0ad/${name}.anim.bin`)
+                             : Promise.resolve(new ArrayBuffer(0)),
     ]);
     const have0ad = zeroad.byteLength === meta.frames['0ad'] * width0;
     const framesMixamo = meta.frames.mixamo;

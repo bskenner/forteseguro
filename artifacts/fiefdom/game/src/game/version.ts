@@ -3,8 +3,9 @@
  *
  * The version comes from package.json at build time, so the number in the
  * corner of the title screen, the number in package.json and the tag on the
- * container image cannot drift apart. The build id is the git sha, which is
- * what actually identifies a running container -- two builds of "1.0.0" are
+ * container image cannot drift apart. The build id is the git short sha
+ * (overridable with FIEFDOM_BUILD_ID, falling back to "dev"), which is what
+ * actually identifies a running container -- two builds of "1.0.0" are
  * indistinguishable without it, and telling them apart is the whole reason the
  * line exists.
  */

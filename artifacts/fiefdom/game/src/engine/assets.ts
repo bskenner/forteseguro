@@ -13,8 +13,9 @@ declare const __BUILD_ID__: string;
 declare const __SPRITE_BUNDLE__: boolean;
 /**
  * Replit integration: content hash of the asset tree, from scripts/build.mjs.
- * __BUILD_ID__ is a fixed label on this build, so on its own it would never
- * change when an asset did. A versioned URL is cached for good by the server.
+ * __BUILD_ID__ is the source commit (or FIEFDOM_BUILD_ID / "dev"), so on its
+ * own it would not change when only an asset did. A versioned URL is cached
+ * for good by the server.
  */
 declare const __ASSET_VERSION__: string;
 const V = (() => {

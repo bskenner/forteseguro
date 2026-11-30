@@ -5927,6 +5927,9 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       f.lord.recruited = sf.recruited;
       f.lord.built = sf.built;
       f.lord.wavesSent = sf.wavesSent;
+      // Barracks standing is derived from the world, not stored. Refresh it
+      // now so a load does not report "none" until the next tick.
+      f.lord.syncBarracks();
     }
 
     // Drain any water a restored building is standing in.
