@@ -166,3 +166,30 @@ export function initLocale(from?: StorageLike): Locale {
   }
   return picked;
 }
+
+/** Map a sign-in / register error (keyed from the server, or a known English fallback) to the current language. */
+const AUTH_FALLBACK: Record<string, string> = {
+  'A username is 3 to 16 letters, digits, - or _.': 'auth.usernameRules',
+  'That does not look like an email address.': 'auth.badEmail',
+  'That name is taken.': 'auth.nameTaken',
+  'There is already an account for that address.': 'auth.emailTaken',
+  'That name or email is already registered.': 'auth.alreadyRegistered',
+  'Wrong name or password.': 'auth.wrongPassword',
+  'No such account.': 'auth.noAccount',
+  'That is not your current password.': 'auth.notCurrentPassword',
+  'Could not reach the server.': 'auth.unreachable',
+  'The server gave an answer we could not read.': 'auth.badResponse',
+  'That did not work.': 'auth.failed',
+  'Not signed in.': 'auth.notSignedIn',
+};
+
+export function authText(err: { error?: string; k?: string; p?: Params }): string {
+  if (err.k) return t(err.k, err.p);
+  const msg = err.error ?? '';
+  const pw = msg.match(/^A password needs at least (\d+) characters\.$/);
+  if (pw) return t('auth.passwordMin', { n: pw[1] });
+  const wait = msg.match(/^Too many attempts\. Try again in (\d+) min\.$/);
+  if (wait) return t('auth.tooMany', { n: wait[1] });
+  const key = AUTH_FALLBACK[msg];
+  return key ? t(key) : (msg || t('auth.failed'));
+}

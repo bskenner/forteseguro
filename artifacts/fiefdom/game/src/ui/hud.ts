@@ -25,14 +25,15 @@ import { t as tr, LOCALE_EVENT } from '../i18n';
 const one = goodName;
 
 /** The views the right-hand panel can show, in dropdown order. */
-const VIEWS = [
-  ['food', 'Food & Ale'],
-  ['popularity', 'Popularity'],
-  ['production', 'Production'],
-  ['barracks', 'Barracks'],
-  ['market', 'Market'],
-] as const;
-type ViewName = typeof VIEWS[number][0];
+const VIEW_IDS = ['food', 'popularity', 'production', 'barracks', 'market'] as const;
+type ViewName = typeof VIEW_IDS[number];
+const VIEW_KEYS: Record<ViewName, string> = {
+  food: 'hud.viewFood',
+  popularity: 'hud.viewPopularity',
+  production: 'hud.viewProduction',
+  barracks: 'hud.viewBarracks',
+  market: 'hud.viewMarket',
+};
 
 const CSS = `
 :root {
@@ -761,9 +762,9 @@ export class Hud {
   }
 
   private histLabel(key: string): string {
-    if (key === 'gold') return 'Gold';
-    if (key === 'population') return 'Population';
-    if (key === 'popularity') return 'Popularity';
+    if (key === 'gold') return tr('hud.gold');
+    if (key === 'population') return tr('hud.population');
+    if (key === 'popularity') return tr('hud.popularityStat');
     return RESOURCE_LABELS[key as Resource] ?? key;
   }
 
@@ -843,11 +844,11 @@ export class Hud {
     // whole story of a town you are squeezing too hard, told at a glance.
     if (key === 'popularity') {
       return {
-        title: 'Popularity — what moves it', fill: 'none', zero: true, series: [
-          { key: 'popFood', label: 'Food & ale', color: GREEN },
-          { key: 'popRations', label: 'Rations', color: BLUE },
-          { key: 'popTaxes', label: 'Taxes', color: GOLD },
-          { key: 'popFear', label: 'Fear', color: RED },
+        title: tr('hud.chartPopularity'), fill: 'none', zero: true, series: [
+          { key: 'popFood', label: tr('hud.foodAle'), color: GREEN },
+          { key: 'popRations', label: tr('hud.rations'), color: BLUE },
+          { key: 'popTaxes', label: tr('hud.taxesStat'), color: GOLD },
+          { key: 'popFear', label: tr('hud.fear'), color: RED },
         ],
       };
     }
@@ -856,8 +857,8 @@ export class Hud {
     // so you can see whether you are pulling ahead in the war of economies.
     if (key === 'gold' && this.hasRival) {
       return {
-        title: `Gold — you vs ${this.rivalName}`, fill: 'none', series: [
-          { key: 'gold', label: 'You', color: GOLD },
+        title: tr('hud.chartGold', { name: this.rivalName }), fill: 'none', series: [
+          { key: 'gold', label: tr('hud.you'), color: GOLD },
           { key: 'rivalGold', label: this.rivalName, color: RED },
         ],
       };
@@ -865,9 +866,9 @@ export class Hud {
 
     if ((FOOD_RESOURCES as readonly string[]).includes(key)) {
       return {
-        title: 'Food balance', fill: 'between', series: [
-          { key: 'foodMade', label: 'Produced /min', color: GREEN },
-          { key: 'foodEat', label: 'Eaten /min', color: RED },
+        title: tr('hud.foodBalance'), fill: 'between', series: [
+          { key: 'foodMade', label: tr('hud.producedMin'), color: GREEN },
+          { key: 'foodEat', label: tr('hud.eatenMin'), color: RED },
         ],
       };
     }
@@ -885,7 +886,7 @@ export class Hud {
     if (chain) {
       const cols = [GOLD, GREEN, BLUE];
       return {
-        title: `${this.histLabel(key)} chain`, fill: 'none',
+        title: tr('hud.chartChain', { label: this.histLabel(key) }), fill: 'none',
         series: chain.map((k, i) => ({ key: k, label: this.histLabel(k), color: cols[i % cols.length] })),
       };
     }
@@ -929,16 +930,16 @@ export class Hud {
       const made = this.history.get('foodMade')?.slice(-1)[0] ?? 0;
       const eat = this.history.get('foodEat')?.slice(-1)[0] ?? 0;
       const net = Math.round((made - eat) * 10) / 10;
-      now = `net <b class="${net >= 0 ? 'up' : 'dn'}">${net >= 0 ? '+' : ''}${net}/min</b>`;
+      now = `${tr('hud.chartNet')} <b class="${net >= 0 ? 'up' : 'dn'}">${net >= 0 ? '+' : ''}${net}/min</b>`;
     } else {
       const r = Math.round(this.ratePerMin(key));
       const rt = r === 0 ? '' : ` <b class="${r > 0 ? 'up' : 'dn'}">${r > 0 ? '+' : ''}${r}/min</b>`;
-      now = `now <b>${this.valueOf(key)}</b>${rt}`;
+      now = `${tr('hud.chartNow')} <b>${this.valueOf(key)}</b>${rt}`;
     }
 
     box.innerHTML = `<div class="chead"><span class="ct">${spec.title}</span>${legend}`
       + `<span class="cnow">${now}</span>`
-      + `<button class="cx" title="Close">✕</button></div>`;
+      + `<button class="cx" title="${tr('hud.close')}">✕</button></div>`;
     (box.querySelector('.cx') as HTMLButtonElement).onclick = () => root.remove();
 
     if (!enough) {
@@ -1530,24 +1531,8 @@ export class Hud {
       const off = hint.classList.toggle('hidden');
       hd.querySelector('.tw')!.textContent = off ? tr('hud.show') : tr('hud.hide');
     };
-    hint.innerHTML =
-      'R / E rotate &nbsp; middle-drag or Alt-drag turn freely<br>' +
-      'wheel zoom &nbsp; drag pan<br>' +
-      '<b>Space</b> pause &nbsp; <b>,</b> / <b>.</b> slower / faster<br>' +
-      '<b>,</b> / <b>.</b> turn what you are placing<br>' +
-      '<b>1-6</b> build menu &nbsp; <b>B</b> toggle it<br>' +
-      '<b>V</b> mutes and unmutes<br>' +
-      '<b>X</b> demolish a building (half cost back)<br>' +
-      '<b>Wall, moat, yard:</b> drag to lay a whole run at once<br>' +
-      'Esc cancels building &nbsp; M market &nbsp; T hide panel<br>' +
-      '<b>Troops:</b> click select &nbsp; <b>shift-drag</b> box<br>' +
-      'double-click all of a kind &nbsp; right-click move<br>' +
-      'right-click a <b>tower/gatehouse</b>, or a wall joined to one, to man it<br>' +
-      'click a <b>gatehouse</b> to shut it, again to open &nbsp; <b>G</b> drawbridges<br>' +
-      '<b>H</b> hold ground &nbsp; <b>P</b> then right-click: patrol between here and there<br>' +
-      '<b>Fire</b> takes timber: build a <b>well</b> and idle people run with buckets<br>' +
-      '<b>F</b> lights your pitch ditches &nbsp; <b>Shift-F</b> fullscreen<br>' +
-      'push the pointer at a screen edge to scroll &nbsp; <b>Esc</b> pause / save';
+    hint.dataset.role = 'keys-hint';
+    hint.innerHTML = tr('hud.keysHint');
   }
 
   /**
@@ -1632,9 +1617,8 @@ export class Hud {
     const foot = this.el('div', panel, 'row');
     foot.innerHTML = `<span>${tr('hud.soldiers')}</span><b data-role="armytotal">0</b>`;
     const hint = this.el('div', panel, 'hint');
-    hint.innerHTML = 'Click a soldier to select · <b>Shift-drag</b> for a box ·<br>'
-                   + 'Double-click to take every one of that kind · Right-click to move ·<br>'
-                   + '<b>H</b> to hold ground (defensive) or attack again';
+    hint.dataset.role = 'troops-hint';
+    hint.innerHTML = tr('hud.troopsHint');
   }
 
   private buildMarket(): void {
@@ -1647,9 +1631,10 @@ export class Hud {
     warn.textContent = tr('hud.buildMarket');
 
     const head = this.el('div', this.marketPanel, 'head');
-    for (const t of ['Good', 'Buy', 'below', 'Sell', 'above', '', '']) {
+    const marketHeads: (string | null)[] = ['hud.good', 'hud.buy', 'hud.below', 'hud.sell', 'hud.above', null, null];
+    for (const key of marketHeads) {
       const c = document.createElement('span');
-      c.textContent = t;
+      if (key) { c.dataset.i18n = key; c.textContent = tr(key); }
       head.appendChild(c);
     }
 
@@ -1672,8 +1657,8 @@ export class Hud {
         b.dataset.tog = r;
         b.dataset.kind = kind;
         b.title = kind === 'buy'
-          ? `Buy ${RESOURCE_LABELS[r]} whenever the stock falls below the level`
-          : `Sell ${RESOURCE_LABELS[r]} whenever the stock rises above the level`;
+          ? tr('hud.autoBuy', { resource: RESOURCE_LABELS[r] })
+          : tr('hud.autoSell', { resource: RESOURCE_LABELS[r] });
         b.onclick = () => {
           const t = this.state.trade[r];
           if (kind === 'buy') t.buyOn = !t.buyOn; else t.sellOn = !t.sellOn;
@@ -1715,10 +1700,11 @@ export class Hud {
 
       const buy = document.createElement('button');
       buy.textContent = `\u25b2${price[0]}`;
-      buy.title = `Buy one now for ${price[0]} gold`;
+      buy.dataset.buyNow = String(price[0]);
+      buy.title = tr('hud.buyNow', { n: price[0] });
       buy.onclick = () => {
         if (!this.state.hasMarket) { this.state.notify(tr('hud.buildMarketShort'), 'warn'); return; }
-        if (this.state.gold < price[0]) { this.state.notify('Not enough gold', 'warn'); return; }
+        if (this.state.gold < price[0]) { this.state.notify(tr('hud.notEnoughGold'), 'warn'); return; }
         this.state.gold -= price[0];
         this.state.stock[r as Resource] += 1;
       };
@@ -1726,11 +1712,12 @@ export class Hud {
 
       const sell = document.createElement('button');
       sell.textContent = `\u25bc${price[1]}`;
-      sell.title = `Sell one now for ${price[1]} gold`;
+      sell.dataset.sellNow = String(price[1]);
+      sell.title = tr('hud.sellNow', { n: price[1] });
       sell.onclick = () => {
         if (!this.state.hasMarket) { this.state.notify(tr('hud.buildMarketShort'), 'warn'); return; }
         if (this.state.stock[r as Resource] < 1) {
-          this.state.notify(`No ${RESOURCE_LABELS[r]} to sell`, 'warn'); return;
+          this.state.notify(tr('hud.nothingToSell', { resource: RESOURCE_LABELS[r] }), 'warn'); return;
         }
         this.state.stock[r as Resource] -= 1;
         this.state.gold += price[1];
@@ -1754,10 +1741,10 @@ export class Hud {
 
     const head = this.el('div', this.rightPanel, 'head');
     const sel = document.createElement('select');
-    for (const [value, label] of VIEWS) {
+    for (const value of VIEW_IDS) {
       const o = document.createElement('option');
       o.value = value;
-      o.textContent = label;
+      o.textContent = tr(VIEW_KEYS[value]);
       sel.appendChild(o);
     }
     sel.onchange = () => {
@@ -1771,11 +1758,12 @@ export class Hud {
 
     const hide = document.createElement('button');
     hide.textContent = '\u2715';
-    hide.title = 'Hide this panel (T)';
+    hide.dataset.role = 'hide-panel';
+    hide.title = tr('hud.hidePanel');
     hide.onclick = () => this.rightPanel.classList.add('hidden');
     head.appendChild(hide);
 
-    for (const [value] of VIEWS) {
+    for (const value of VIEW_IDS) {
       this.views[value] = this.el('div', this.rightPanel, 'view', `view-${value}`);
     }
     this.buildMarket();          // fills the market view with live controls
@@ -1800,8 +1788,8 @@ export class Hud {
 
   /** Step to the next view, for a keyboard shortcut. */
   cycleView(): void {
-    const i = VIEWS.findIndex(v => v[0] === this.view);
-    this.setView(VIEWS[(i + 1) % VIEWS.length][0]);
+    const i = VIEW_IDS.indexOf(this.view);
+    this.setView(VIEW_IDS[(i + 1) % VIEW_IDS.length]);
   }
 
   /** M jumps straight to the market, or hides the panel if already there. */
@@ -1905,15 +1893,15 @@ export class Hud {
     // constantly -- how many people, how well liked -- lead the ticker where the
     // eye can keep them without opening anything.
     const lead = this.phone
-      ? `<div class="res stat" title="Population — click for history" data-res="population">` +
-          `<span class="n">${s.population}</span><span class="k">Pop</span></div>` +
-        `<div class="res stat" title="Popularity — click for history" data-res="popularity">` +
-          `<span class="n">${Math.round(s.popularity)}</span><span class="k">Liked</span></div>`
+      ? `<div class="res stat" title="${tr('hud.clickHistory', { label: tr('hud.population') })}" data-res="population">` +
+          `<span class="n">${s.population}</span><span class="k">${tr('hud.popShort')}</span></div>` +
+        `<div class="res stat" title="${tr('hud.clickHistory', { label: tr('hud.popularityStat') })}" data-res="popularity">` +
+          `<span class="n">${Math.round(s.popularity)}</span><span class="k">${tr('hud.likedShort')}</span></div>`
       : '';
     this.topbar.innerHTML = lead + shown.map(r => {
       const n = r === 'gold' ? Math.floor(s.gold) : s.stock[r as Resource];
-      const label = r === 'gold' ? 'Gold' : RESOURCE_LABELS[r as Resource];
-      return `<div class="res" title="${label} — click for history" data-res="${r}">` +
+      const label = r === 'gold' ? tr('hud.gold') : RESOURCE_LABELS[r as Resource];
+      return `<div class="res" title="${tr('hud.clickHistory', { label })}" data-res="${r}">` +
              `<span class="n">${n}</span><span class="k">${label}</span></div>`;
     }).join('');
 
@@ -1935,35 +1923,35 @@ export class Hud {
     const granaryColour = fill(s.totalFood, s.granaryCapacity);
     const armouryColour = fill(s.armouryUsed, s.armouryCapacity);
     this.stats.innerHTML =
-      `<div class="row hist" data-res="population" title="Population — click for history">` +
-        `<span>Population</span><b>${pop} / ${s.housing}</b></div>` +
-      `<div class="row"><span>Unemployed</span><b>${s.idle}</b></div>` +
+      `<div class="row hist" data-res="population" title="${tr('hud.clickHistory', { label: tr('hud.population') })}">` +
+        `<span>${tr('hud.population')}</span><b>${pop} / ${s.housing}</b></div>` +
+      `<div class="row"><span>${tr('hud.unemployed')}</span><b>${s.idle}</b></div>` +
       // Soldiers left the population roll when they took up arms, so without
       // this line recruiting reads as people simply vanishing.
-      (troops ? `<div class="row"><span>Soldiers</span><b>${troops}</b></div>` : '') +
-      `<div class="row"><span>Food stores</span><b style="color:${granaryColour}">` +
+      (troops ? `<div class="row"><span>${tr('hud.soldiersStat')}</span><b>${troops}</b></div>` : '') +
+      `<div class="row"><span>${tr('hud.foodStores')}</span><b style="color:${granaryColour}">` +
         `${s.totalFood} / ${s.granaryCapacity}</b></div>` +
-      `<div class="row"><span>Stockpile</span><b style="color:${yardColour}">` +
+      `<div class="row"><span>${tr('hud.stockpileStat')}</span><b style="color:${yardColour}">` +
         `${s.stockpileUsed} / ${s.stockpileCapacity}</b></div>` +
       // Only once there is an armoury. Before that the line would read 0 / 0
       // and say nothing except that a building exists you have not met yet.
       (s.armouryCapacity
-        ? `<div class="row"><span>Armoury</span><b style="color:${armouryColour}">` +
+        ? `<div class="row"><span>${tr('hud.armouryStat')}</span><b style="color:${armouryColour}">` +
           `${s.armouryUsed} / ${s.armouryCapacity}</b></div>`
         : '') +
       // The storehouses' shelf, shared by every kind: what the three stores
       // above could not hold. Only once there is one, like the armoury.
       (s.shelfCapacity
-        ? `<div class="row" title="Storehouse shelf — takes any good the stores above are full of">` +
-          `<span>Storehouses</span><b style="color:${fill(s.shelfUsed, s.shelfCapacity)}">` +
+        ? `<div class="row" title="${tr('hud.depotShelf')}">` +
+          `<span>${tr('hud.storehouses')}</span><b style="color:${fill(s.shelfUsed, s.shelfCapacity)}">` +
           `${s.shelfUsed} / ${s.shelfCapacity}</b></div>`
         : '') +
-      `<div class="row hist" data-res="popularity" title="Popularity — click for history">` +
-        `<span>Popularity</span><b>${pct}</b></div>` +
+      `<div class="row hist" data-res="popularity" title="${tr('hud.clickHistory', { label: tr('hud.popularityStat') })}">` +
+        `<span>${tr('hud.popularityStat')}</span><b>${pct}</b></div>` +
       `<div class="bar"><i style="width:${pct}%;background:${colour}"></i></div>` +
       // Only shown when it matters. A permanent "Enemies 0" row trains the eye
       // to skip the line that one day says something else.
-      (foes ? `<div class="row"><span style="color:var(--warn)">Enemies</span>` +
+      (foes ? `<div class="row"><span style="color:var(--warn)">${tr('hud.enemies')}</span>` +
               `<b style="color:var(--warn)">${foes}</b></div>` : '');
 
     // build buttons: affordability, selection and how many you already have
@@ -2158,7 +2146,7 @@ export class Hud {
       this.noticeSig = sig;
       this.notices.innerHTML = live.map(n => {
         const go = n.where
-          ? ` data-go="${n.where.x},${n.where.z}" title="Click to look at it"` : '';
+          ? ` data-go="${n.where.x},${n.where.z}" title="${tr('hud.clickToLook')}"` : '';
         const times = n.count > 1 ? ` ×${n.count}` : '';
         return `<div class="${n.kind}${n.where ? ' go' : ''}"${go}>${n.text}${times}</div>`;
       }).join('');
@@ -2211,5 +2199,39 @@ export class Hud {
     if (mHead) mHead.textContent = tr('hud.market');
     const noM = this.marketPanel?.querySelector<HTMLElement>('[data-role="nomarket"]');
     if (noM) noM.textContent = tr('hud.buildMarket');
+    if (this.viewSelect) {
+      for (const o of Array.from(this.viewSelect.options)) {
+        const key = VIEW_KEYS[o.value as ViewName];
+        if (key) o.textContent = tr(key);
+      }
+    }
+    const hide = this.rightPanel?.querySelector<HTMLElement>('[data-role="hide-panel"]');
+    if (hide) hide.title = tr('hud.hidePanel');
+    const keysHint = this.controls?.querySelector<HTMLElement>('[data-role="keys-hint"]');
+    if (keysHint) keysHint.innerHTML = tr('hud.keysHint');
+    const troopsHint = this.views?.barracks?.querySelector<HTMLElement>('[data-role="troops-hint"]');
+    if (troopsHint) troopsHint.innerHTML = tr('hud.troopsHint');
+    const hintbar = this.controls?.querySelector('.hintbar');
+    if (hintbar) {
+      const hidden = this.controls?.querySelector('[data-role="keys-hint"]')?.classList.contains('hidden');
+      hintbar.innerHTML = `<span>${tr('hud.controls')}</span><span class="tw">${hidden ? tr('hud.show') : tr('hud.hide')}</span>`;
+    }
+    for (const el of Array.from(this.marketPanel?.querySelectorAll<HTMLElement>('[data-i18n]') ?? [])) {
+      if (el.dataset.i18n) el.textContent = tr(el.dataset.i18n);
+    }
+    for (const b of Array.from(this.marketPanel?.querySelectorAll<HTMLButtonElement>('[data-buy-now]') ?? [])) {
+      b.title = tr('hud.buyNow', { n: b.dataset.buyNow ?? '' });
+    }
+    for (const b of Array.from(this.marketPanel?.querySelectorAll<HTMLButtonElement>('[data-sell-now]') ?? [])) {
+      b.title = tr('hud.sellNow', { n: b.dataset.sellNow ?? '' });
+    }
+    for (const b of Array.from(this.marketPanel?.querySelectorAll<HTMLButtonElement>('[data-tog][data-kind]') ?? [])) {
+      const r = b.dataset.tog as Resource;
+      const kind = b.dataset.kind;
+      if (!r || !RESOURCE_LABELS[r]) continue;
+      b.title = kind === 'buy'
+        ? tr('hud.autoBuy', { resource: RESOURCE_LABELS[r] })
+        : tr('hud.autoSell', { resource: RESOURCE_LABELS[r] });
+    }
   }
 }

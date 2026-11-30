@@ -13,7 +13,7 @@
  * front of the title screen.
  */
 
-import { t } from '../i18n';
+import { t, authText } from '../i18n';
 import {
   login, register, isAuthError, type Account, type AuthError,
 } from '../net/session';
@@ -125,7 +125,7 @@ export function accountScreen(startOn: 'login' | 'register' = 'login'): Promise<
       const go = root.querySelector<HTMLButtonElement>('#ac-go')!;
 
       const fail = (e: AuthError) => {
-        msg.textContent = e.error;
+        msg.textContent = authText(e);
         // Point at the field the server named, so a rejected form says which
         // line is wrong rather than only that something is.
         const field = e.field === 'email' ? email

@@ -20,7 +20,7 @@ import { lordScreen, type SeatPlan } from './lords';
 import { net } from '../net/socket';
 import type { LobbyRow, MatchView, MatchMode, ServerMessage } from '../net/protocol';
 import { me, logout, type Account } from '../net/session';
-import { t, noteText } from '../i18n';
+import { t, tn, noteText } from '../i18n';
 
 const CSS = `
 #lobby {
@@ -139,15 +139,15 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
     const root = document.createElement('div');
     root.id = 'lobby';
     root.innerHTML = `
-      <h1>MULTIPLAYER</h1>
-      <div class="sub">SIGNED IN AS ${escapeHtml(account.username.toUpperCase())}</div>
+      <h1>${t('lobby.title')}</h1>
+      <div class="sub">${t('lobby.signedInAs', { name: escapeHtml(account.username.toUpperCase()) })}</div>
       <div class="wrap">
         <div class="bar">
           <span class="dotstate wait" id="lb-dot"></span>
-          <span id="lb-state">connecting…</span>
+          <span id="lb-state">${t('lobby.connecting')}</span>
           <span class="grow"></span>
-          <button id="lb-signout">Sign out</button>
-          <button id="lb-back">← Title screen</button>
+          <button id="lb-signout">${t('lobby.signOut')}</button>
+          <button id="lb-back">${t('lobby.titleScreen')}</button>
         </div>
         <div id="lb-body"></div>
       </div>`;
@@ -233,28 +233,28 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
                   >${escapeHtml(m.name)}</option>`).join('')}</select>
             </div>
             <div>
-              <label>Sides</label>
+              <label>${t('lobby.sides')}</label>
               <div class="seg">
                 <button data-mode="versus" class="${form.mode === 'versus' ? 'on' : ''}"
-                  >Free-for-all</button>
+                  >${t('lobby.ffa')}</button>
                 <button data-mode="coop" class="${form.mode === 'coop' ? 'on' : ''}"
-                  >Allies</button>
+                  >${t('lobby.allies')}</button>
               </div>
             </div>
             <div>
-              <label for="lb-max">Players</label>
+              <label for="lb-max">${t('lobby.players')}</label>
               <select id="lb-max">${[2, 3, 4].map(n =>
                 `<option value="${n}"${n === form.maxPlayers ? ' selected' : ''}
                   ${form.private && n !== 2 ? ' disabled' : ''}>${n}</option>`).join('')}</select>
             </div>
             <div>
-              <label for="lb-ai">AI lords as well</label>
+              <label for="lb-ai">${t('lobby.aiAsWell')}</label>
               <select id="lb-ai">${[0, 1, 2, 3, 4].map(n =>
                 `<option value="${n}"${n === form.aiLords ? ' selected' : ''}
-                  >${n === 0 ? 'none' : n}</option>`).join('')}</select>
+                  >${n === 0 ? t('lobby.aiNone') : n}</option>`).join('')}</select>
             </div>
             <div>
-              <label for="lb-diff">They play</label>
+              <label for="lb-diff">${t('lobby.theyPlay')}</label>
               <select id="lb-diff">${(['easy', 'normal', 'heavy'] as Difficulty[]).map(d =>
                 `<option value="${d}"${d === form.difficulty ? ' selected' : ''}
                   >${DIFFICULTY[d].label}</option>`).join('')}</select>
@@ -262,12 +262,12 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
           </div>
           <label class="private-toggle">
             <input type="checkbox" id="lb-private"${form.private ? ' checked' : ''}>
-            Create a private two-player match
+            ${t('lobby.privateToggle')}
           </label>
-          <div class="invite-help">Private matches do not appear in the open list and can only be joined with their invitation.</div>
+          <div class="invite-help">${t('lobby.privateHelp')}</div>
           <div class="acts">
             <span class="grow"></span>
-            <button class="go" id="lb-create">CREATE</button>
+            <button class="go" id="lb-create">${t('lobby.create')}</button>
           </div>
         </div>`;
       const errorEl = document.createElement('div');
@@ -284,7 +284,7 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
         let invite = raw;
         try { invite = new URL(raw, location.href).searchParams.get('invite') ?? raw; }
         catch { /* A pasted token is not a URL. */ }
-        if (!invite) { error = 'Paste a valid invitation link or code.'; drawList(); return; }
+        if (!invite) { error = t('lobby.invalidInvite'); drawList(); return; }
         error = '';
         net.send({ t: 'joinInvite', invite });
       };
@@ -309,7 +309,7 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
 
       body.querySelector<HTMLButtonElement>('#lb-create')!.onclick = () => {
         const map = maps.find(m => m.id === form.mapId);
-        if (!map) { error = 'Pick a map first.'; drawList(); return; }
+        if (!map) { error = t('lobby.pickMap'); drawList(); return; }
         error = '';
         net.send({
           t: 'create', name: form.name, map, mode: form.mode,
@@ -330,10 +330,10 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
         <div class="player${p.here ? '' : ' away'}">
           <span class="dot" style="background:${
             p.slot === you?.slot ? YOU_CSS : BANNERS[p.slot % BANNERS.length].css}"></span>
-          <span class="nm">${escapeHtml(p.username)}${p.host ? ' — host' : ''}</span>
+          <span class="nm">${escapeHtml(p.username)}${p.host ? t('lobby.hostSuffix') : ''}</span>
           <button data-team="${p.slot}" ${p.slot === you?.slot ? '' : 'disabled'}
-            >Team ${p.team}</button>
-          <span class="tag">${!p.here ? 'AWAY' : p.host ? 'HOST' : p.ready ? 'READY' : 'WAITING'}</span>
+            >${t('lobby.team', { n: p.team })}</button>
+          <span class="tag">${!p.here ? t('lobby.away') : p.host ? t('lobby.host') : p.ready ? t('lobby.ready') : t('lobby.waiting')}</span>
         </div>`).join('');
 
       const chatHtml = lines.map(l => l.who === null
@@ -348,14 +348,14 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
         : '';
       const privateInvite = m.private
         ? `<div class="panel">
-            <h3>${host ? 'PRIVATE INVITATION' : 'PRIVATE MATCH'}</h3>
+            <h3>${host ? t('lobby.privateInvite') : t('lobby.privateMatch')}</h3>
             ${host && inviteToken
               ? `<div class="invite-card">
                    <input type="text" id="lb-invite-link" readonly value="${escapeHtml(inviteUrl)}">
-                   <button id="lb-copy-invite">COPY LINK</button>
+                   <button id="lb-copy-invite">${t('lobby.copyLink')}</button>
                  </div>
-                 <div class="invite-help">The link grants entry to this room. Share it only with your invited player.</div>`
-              : `<div class="empty">This room is not listed publicly. Join using the invitation link.</div>`}
+                 <div class="invite-help">${t('lobby.inviteShare')}</div>`
+              : `<div class="empty">${t('lobby.roomUnlisted')}</div>`}
           </div>`
         : '';
 
@@ -363,31 +363,30 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
         <div class="panel">
           <h3>${escapeHtml(m.name.toUpperCase())}</h3>
           <div class="empty" style="margin-bottom:12px">
-            ${escapeHtml(m.map.name)} · ${m.mode === 'coop' ? 'allies' : 'every lord for himself'}
-            · ${m.aiLords} AI ${m.aiLords === 1 ? 'lord' : 'lords'}
+            ${escapeHtml(m.map.name)} · ${m.mode === 'coop' ? t('lobby.alliesMode') : t('lobby.ffaMode')}
+            · ${tn('lobby.aiLord', m.aiLords, { n: m.aiLords })}
             (${DIFFICULTY[m.difficulty].label.toLowerCase()})
-            · up to ${m.maxPlayers} players
+            · ${t('lobby.upToPlayers', { n: m.maxPlayers })}
           </div>
           ${privateInvite}
           <div class="players">${players}</div>
-          <div class="empty">Same team number means allies. Change your own to
-            pick a side.</div>
+          <div class="empty">${t('lobby.sameTeam')}</div>
         </div>
         <div class="panel">
-          <h3>TALK</h3>
+          <h3>${t('lobby.talk')}</h3>
           <div class="chat" id="lb-chat">${chatHtml}</div>
           <div class="say">
-            <input type="text" id="lb-say" maxlength="300" placeholder="Say something…">
-            <button id="lb-send">Send</button>
+            <input type="text" id="lb-say" maxlength="300" placeholder="${t('chat.placeholder')}">
+            <button id="lb-send">${t('lobby.send')}</button>
           </div>
         </div>
         <div class="acts">
-          <button id="lb-leave">Leave match</button>
+          <button id="lb-leave">${t('lobby.leaveMatch')}</button>
           <span class="grow"></span>
           ${host
             ? `<button class="go" id="lb-start" ${enough && everyoneReady ? '' : 'disabled'}
-                >PLACE KEEPS &amp; BEGIN</button>`
-            : `<button class="go" id="lb-ready">${you?.ready ? 'NOT READY' : 'READY'}</button>`}
+                >${t('lobby.placeBegin')}</button>`
+            : `<button class="go" id="lb-ready">${you?.ready ? t('lobby.notReady') : t('lobby.ready')}</button>`}
         </div>
         <div class="err" id="lb-error">${escapeHtml(error)}</div>`;
 
@@ -395,11 +394,11 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
         const button = event.currentTarget as HTMLButtonElement;
         try {
           await navigator.clipboard.writeText(inviteUrl);
-          button.textContent = 'COPIED';
+          button.textContent = t('lobby.copied');
           error = '';
           body.querySelector<HTMLDivElement>('#lb-error')!.textContent = '';
         } catch {
-          error = 'Could not copy the link. Select and copy it from the field.';
+          error = t('lobby.copyFail');
           const field = body.querySelector<HTMLInputElement>('#lb-invite-link');
           field?.focus();
           field?.select();
@@ -451,16 +450,16 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
       const here = m.players.filter(p => p.here);
       const labels = [
         ...here.map(p => p.username),
-        ...Array.from({ length: m.aiLords }, (_, k) => `AI: ${BANNERS[
-          (here.length + k) % BANNERS.length].name}`),
+        ...Array.from({ length: m.aiLords }, (_, k) => t('lobby.aiNamed', { name: BANNERS[
+          (here.length + k) % BANNERS.length].name })),
       ];
       const colours = labels.map((_, i) =>
         i === 0 ? YOU_CSS : BANNERS[i % BANNERS.length].css);
       const plan: SeatPlan = {
         labels, colours,
-        title: 'SEAT THE LORDS',
-        sub: `${m.map.name.toUpperCase()} · ONE KEEP FOR EACH`,
-        action: 'BEGIN',
+        title: t('lobby.seatLords'),
+        sub: t('lobby.oneKeepEach', { map: m.map.name.toUpperCase() }),
+        action: t('lobby.begin'),
       };
 
       placing = true;

@@ -213,7 +213,7 @@ export function showPause(hooks: PauseHooks): void {
       del.onclick = () => {
         if (!armed) { armed = true; del.textContent = t('pause.sure'); return; }
         clearSlot(info.slot);
-        say(`Slot ${info.slot} deleted.`);
+        say(t('pause.slotDeleted', { slot: info.slot }));
         render();
       };
       row.appendChild(del);

@@ -22,6 +22,8 @@ let cached: Account | null | undefined;
 export interface AuthError {
   error: string;
   field?: 'username' | 'email' | 'password' | 'current' | 'next';
+  k?: string;
+  p?: Record<string, string | number>;
 }
 
 async function post(path: string, body: unknown): Promise<Account | AuthError> {
@@ -35,16 +37,16 @@ async function post(path: string, body: unknown): Promise<Account | AuthError> {
   } catch {
     // No server at all: the static build, or the container is down. Say that
     // rather than "wrong password", which sends people hunting for the wrong bug.
-    return { error: 'Could not reach the server.' };
+    return { error: 'Could not reach the server.', k: 'auth.unreachable' };
   }
-  let json: { ok?: boolean; account?: Account; error?: string; field?: AuthError['field'] };
+  let json: { ok?: boolean; account?: Account; error?: string; field?: AuthError['field']; k?: string; p?: Record<string, string | number> };
   try { json = await res.json(); }
-  catch { return { error: 'The server gave an answer we could not read.' }; }
+  catch { return { error: 'The server gave an answer we could not read.', k: 'auth.badResponse' }; }
   if (!res.ok || !json.ok) {
-    return { error: json.error ?? 'That did not work.', field: json.field };
+    return { error: json.error ?? 'That did not work.', field: json.field, k: json.k, p: json.p };
   }
   if (json.account) cached = json.account;
-  return json.account ?? { error: 'That did not work.' };
+  return json.account ?? { error: 'That did not work.', k: 'auth.failed' };
 }
 
 export function isAuthError(x: Account | AuthError): x is AuthError {

@@ -19,6 +19,7 @@ import { PROTOCOL } from './protocol';
 import {
   clearMatchResume, rememberMatch, resumableMatchId,
 } from './resume';
+import { t } from '../i18n';
 
 type Listener = (msg: ServerMessage) => void;
 
@@ -60,7 +61,7 @@ export class Net {
     try {
       ws = new WebSocket(`${proto}//${location.host}${import.meta.env.BASE_URL}ws`);
     } catch {
-      this.retry('could not open a connection');
+      this.retry(t('socket.couldNotOpen'));
       return;
     }
     this.ws = ws;
@@ -118,7 +119,7 @@ export class Net {
       // 1006 with no reason is what a refused upgrade looks like from inside the
       // browser -- most often "not signed in", since that is the only thing the
       // server refuses before the handshake.
-      this.retry(ev.reason || (ev.code === 1006 ? 'connection lost' : `closed (${ev.code})`));
+      this.retry(ev.reason || (ev.code === 1006 ? t('lobby.connectionLost') : t('socket.closed', { code: ev.code })));
     };
     ws.onerror = () => { /* onclose always follows, and carries the useful part */ };
   }

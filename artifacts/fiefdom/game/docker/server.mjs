@@ -367,7 +367,7 @@ const server = createServer(async (req, res) => {
 
       if (p === '/api/auth/password') {
         const a = accountFor(req);
-        if (!a) { sendJson(res, 401, { ok: false, error: 'Not signed in.' }); return; }
+        if (!a) { sendJson(res, 401, { ok: false, error: 'Not signed in.', k: 'auth.notSignedIn' }); return; }
         const out = await accounts.changePassword(a.id, body);
         if (out.error) { sendJson(res, 400, { ok: false, ...out }); return; }
         sendJson(res, 200, { ok: true });

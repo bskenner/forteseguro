@@ -103,7 +103,7 @@ export function isUnread(): boolean {
 export function versionButton(): HTMLElement {
   const el = document.createElement('button');
   el.className = 'verline';
-  el.title = 'What changed in this version';
+  el.title = t('whatsnew.changed');
   el.innerHTML = `v${VERSION} <span class="b">${BUILD}</span>`
     + (isUnread() ? '<i class="dot"></i>' : '');
   el.onclick = e => { e.stopPropagation(); showWhatsNew(); };

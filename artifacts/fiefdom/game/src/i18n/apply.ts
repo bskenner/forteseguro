@@ -12,6 +12,8 @@ import {
 } from '../game/defs';
 import { MAPS, ratings as mapRatings } from '../game/maps';
 import { DIFFICULTY } from '../game/lord';
+import { KEEP_COLOURS } from '../game/custom';
+import { BANNERS } from '../game/banners';
 
 const BUILDING_NAMES = Object.keys(BUILDINGS);
 const SOLDIER_NAMES = Object.keys(SOLDIER_TYPES);
@@ -66,6 +68,12 @@ export function applyLocaleToData(): void {
   DIFFICULTY.easy.label = t('ai.diff.easy');
   DIFFICULTY.normal.label = t('ai.diff.normal');
   DIFFICULTY.heavy.label = t('ai.diff.heavy');
+
+  const KEEP_NAME_KEYS = ['colour.you', 'colour.redLord', 'colour.blueLord', 'colour.violetLord'] as const;
+  KEEP_COLOURS.forEach((c, i) => { if (KEEP_NAME_KEYS[i]) c.name = t(KEEP_NAME_KEYS[i]); });
+
+  const BANNER_KEYS = ['banner.red', 'banner.blue', 'banner.violet', 'banner.green', 'banner.white', 'banner.black', 'banner.teal'] as const;
+  BANNERS.forEach((b, i) => { if (BANNER_KEYS[i]) b.name = t(BANNER_KEYS[i]); });
 
   for (const m of MAPS) {
     // Custom / player-painted maps keep the name the player typed.

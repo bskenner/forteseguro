@@ -43,7 +43,7 @@ import {
   type SaveGame,
 } from './game/save';
 import { hydrate, store } from './game/backend';
-import { initLocale, t as tr } from './i18n';
+import { initLocale, t as tr, tn } from './i18n';
 import { BANNERS } from './game/banners';
 import { lordName } from './game/names';
 import { Profiler, ProfileOverlay } from './engine/profile';
@@ -598,17 +598,17 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     paths.fill(x, z, w, d, true);
     try {
       const region = keepRegion();
-      if (region < 0) return 'That would block the way';
+      if (region < 0) return tr('notice.blockWay');
 
       const def = BUILDINGS[name];
       if (def && mustBeReached(def) && !hasAccess(x, z, w, d, region)) {
-        return `Nobody could reach that ${def.label.toLowerCase()}`;
+        return tr('notice.cannotReachBuilding', { building: def.label.toLowerCase() });
       }
       for (const [i, b] of state.buildings.entries()) {
         if (!reachedNow.has(i)) continue;
         const [bw, bd] = b.def.footprint;
         if (!hasAccess(b.x, b.z, bw, bd, region)) {
-          return `That would shut your ${b.def.label.toLowerCase()} off from the keep`;
+          return tr('notice.shutOff', { building: b.def.label.toLowerCase() });
         }
       }
       for (const [i, wk] of workers.workers.entries()) {
@@ -617,7 +617,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         // A man on the site itself is moved off it when the building lands
         // (rescueStuckWorkers), so he is not walled in by it.
         if (inFootprint(tx, tz)) continue;
-        if (!canReach(tx, tz, region)) return 'That would strand one of your people outside';
+        if (!canReach(tx, tz, region)) return tr('notice.strandPeople');
       }
       return null;
     } finally {
@@ -1197,7 +1197,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // "Wall x 13 laid", matching the label the cursor showed while the run
       // was being drawn. A plural of the building's own name is a trap -- there
       // is no "granarys" and no "wall stairss".
-      if (tiles.length > 1) state.notify(`${def.label} × ${built} laid`, 'info');
+      if (tiles.length > 1) state.notify(tr('notice.laid', { building: def.label, n: built }), 'info');
     }
     if (refusal && built < tiles.length) state.notify(refusal, 'warn');
     // Keep the tool in hand for anything laid in runs -- yard squares, granary
@@ -1414,7 +1414,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
           if (d < bestD) { bestD = d; bestIdx = i; }
         }
         if (bestIdx < 0 || bestD > TREE_SEARCH_RADIUS ** 2) {
-          state.notify('No trees near the woodcutter', 'warn', siteOf(b));
+          state.notify(tr('notice.noTrees'), 'warn', siteOf(b));
           return null;
         }
         decorations[bestIdx].claimedBy = w.id;
@@ -1434,7 +1434,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
         const quarry = herd.nearestFree(c.x, c.z, HUNT_RADIUS);
         if (!quarry) {
-          state.notify('No game near the hunter', 'warn', siteOf(b));
+          state.notify(tr('notice.noGameHunter'), 'warn', siteOf(b));
           return null;
         }
         quarry.claimedBy = w.id;
@@ -1459,7 +1459,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
           }
         }
         if (wx < 0) {
-          state.notify('The fishery has no water to work', 'warn', siteOf(b));
+          state.notify(tr('notice.fisheryNoWater'), 'warn', siteOf(b));
           return null;
         }
         // the walkable land tile touching that water, nearest the hut
@@ -2520,7 +2520,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     const n = count ?? Math.min(14, 3 + raidNumber * 2);
 
     const edge = Math.floor(Math.random() * 4);
-    const side = ['the north', 'the east', 'the south', 'the west'][edge];
+    const side = [tr('notice.side.north'), tr('notice.side.east'), tr('notice.side.south'), tr('notice.side.west')][edge];
     const pick = () => {
       const t = 6 + Math.random() * (MAP_W - 12);
       switch (edge) {
@@ -2556,7 +2556,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       }
       placed++;
     }
-    if (placed) state.notify(`Enemies approach from ${side}!`, 'warn');
+    if (placed) state.notify(tr('notice.enemiesApproach', { side }), 'warn');
     return placed;
   }
 
@@ -2581,7 +2581,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
     for (const f of army.lastFallen) {
       if (f.side === PLAYER) {
-        state.notify(`Your ${f.def.label.toLowerCase()} has fallen`, 'warn',
+        state.notify(tr('notice.fallen', { building: f.def.label.toLowerCase() }), 'warn',
                      { x: f.x, z: f.z });
       }
     }
@@ -2642,7 +2642,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     markSolid(b.x, b.z, w, d, b.raised);
     if (b.raised) rescueStuckWorkers();
     staticDirty = true;
-    state.notify(b.raised ? 'Gate shut' : 'Gate opened', 'info');
+    state.notify(b.raised ? tr('notice.gateShut') : tr('notice.gateOpened'), 'info');
   }
 
   function toggleDrawbridges(): number {
@@ -2696,7 +2696,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
     staticDirty = true;
     audio.play('fire');
-    state.notify(`The pitch is alight — ${caught.length} burning!`, 'info');
+    state.notify(tr('notice.pitchAlight', { n: caught.length }), 'info');
     return caught.length;
   }
 
@@ -2780,7 +2780,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       staticDirty = true;
       sprung++;
     }
-    if (sprung) state.notify(`${sprung} killing pit${sprung > 1 ? 's' : ''} sprung`, 'info');
+    if (sprung) state.notify(tn('notice.pitsSprung', sprung, { n: sprung }), 'info');
 
     let tipped = 0;
     for (const b of state.buildings.filter(x => x.name === 'oil_pot')) {
@@ -2801,7 +2801,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
     if (tipped) {
       audio.play('fire');
-      state.notify(`${tipped} oil pot${tipped > 1 ? 's' : ''} tipped — the ground is alight`,
+      state.notify(tn('notice.oilTipped', tipped, { n: tipped }),
                    'info');
     }
     sprung += tipped;
@@ -2819,7 +2819,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         staticDirty = true;
         doused += near.length;
       }
-      if (doused) state.notify(`Water pots doused ${doused} fire${doused > 1 ? 's' : ''}`, 'info');
+      if (doused) state.notify(tn('notice.waterPots', doused, { n: doused }), 'info');
     }
     return sprung;
   }
@@ -2907,7 +2907,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     b.ablaze = 0.001;
     const [w, d] = b.def.footprint;
     audio.play('fire');
-    state.notify(`Fire! Your ${b.def.label.toLowerCase()} is burning`, 'warn',
+    state.notify(tr('notice.fireBurning', { building: b.def.label.toLowerCase() }), 'warn',
                  { x: b.x + w / 2, z: b.z + d / 2 });
     staticDirty = true;
     return true;
@@ -3038,10 +3038,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     evictGarrison(b.x, b.z);
     razeTiles(b.x, b.z, w, d);
     if (b.name === 'barracks') {
-      state.notify(`${f.name}'s barracks is destroyed — no more troops!`, 'info',
+      state.notify(tr('notice.barracksDestroyed', { name: f.name }), 'info',
                    { x: b.x + w / 2, z: b.z + d / 2 });
     }
-    if (b.name === 'keep') defeatFaction(f, `${f.name}'s keep has fallen.`);
+    if (b.name === 'keep') defeatFaction(f, tr('notice.keepHasFallen', { name: f.name }));
   }
 
   /**
@@ -3098,10 +3098,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     const line = why.charAt(0).toUpperCase() + why.slice(1);
     const left = livingFoes().length;
     if (left) {
-      state.notify(`${line} ${left} rival${left === 1 ? '' : 's'} left.`, 'info');
+      state.notify(tn('notice.rivalsLeft', left, { line, n: left }), 'info');
     } else {
-      state.notify(`${line} The field is yours!`, 'info');
-      endGame(true, `${line} The field is yours.`);
+      state.notify(tr('notice.fieldYours', { line }), 'info');
+      endGame(true, tr('notice.fieldYoursEnd', { line }));
     }
   }
 
@@ -3123,7 +3123,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    */
   function demolish(b: PlacedBuilding): boolean {
     if (b.name === 'keep') {
-      state.notify('The keep cannot be pulled down', 'warn');
+      state.notify(tr('notice.keepCannotPull'), 'warn');
       return false;
     }
     const [w, d] = b.def.footprint;
@@ -3142,8 +3142,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     workers.sync();
     state.notify(
       back.length
-        ? `${b.def.label} pulled down — ${back.join(', ')} recovered`
-        : `${b.def.label} pulled down`, 'info');
+        ? tr('notice.pulledDownRecovered', { building: b.def.label, goods: back.join(', ') })
+        : tr('notice.pulledDown', { building: b.def.label }), 'info');
     return true;
   }
 
@@ -3158,7 +3158,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (b.name === 'keep' || BORDER_BUILDINGS.has(b.name)) recomputeTerritory();
     // The point on the map rather than the building: it is gone, and where it
     // stood is exactly what the player wants to be shown.
-    state.notify(`Your ${b.def.label.toLowerCase()} has been destroyed!`, 'warn',
+    state.notify(tr('notice.destroyed', { building: b.def.label.toLowerCase() }), 'warn',
                  { x: b.x + w / 2, z: b.z + d / 2 });
     workers.sync();
     // Lose your keep and the fief is lost.
@@ -3284,7 +3284,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
 
     audio.play(win ? 'notice' : 'warn');
-    audio.say(win ? 'The field is yours, my lord.' : 'Our keep has fallen.', !win);
+    audio.say(win ? tr('notice.fieldYoursLord') : tr('notice.keepFallenAudio'), !win);
 
     const foes = factions.filter(f => atWar(PLAYER, f.id));
     const defeated = foes.filter(f => f.defeated).length;
@@ -3457,7 +3457,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
           staticDirty = true;
         }
       },
-      notify: (t: string) => state.notify(`${f.name}: ${t}`, 'warn'),
+      notify: (text: string) => state.notify(tr('notice.factionLine', { name: f.name, text }), 'warn'),
     }, f.id, difficulty);
   }
 
@@ -3749,8 +3749,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   function turnGhost(quarters: number): void {
     if (!placement.selected) return;
     if (!placement.turnBy(quarters)) {
-      state.notify(`${BUILDINGS[placement.selected].label} only stands one way `
-                   + '\u2014 the buildings marked \u21bb in the menu turn', 'warn');
+      state.notify(tr('notice.onlyOneWay', { building: BUILDINGS[placement.selected].label }), 'warn');
     }
     // Nothing to refresh: the ghost is drawn from `placement.facing` every
     // frame, and a square footprint means turning cannot change where it fits.
@@ -3762,7 +3761,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     placingRally = true;
     document.body.style.cursor = 'crosshair';
     hud.openDrawer(null);   // on a phone, get the sheet off the map to place it
-    state.notify('Click where new troops should gather', 'info');
+    state.notify(tr('notice.clickRally'), 'info');
   }
   hud.onSetRally = armRally;
 
@@ -3890,12 +3889,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         const on = buildingAt(tx, tz);
         if (on && (on.name === 'barracks' || on.name === 'siege_camp')) {
           rallyPoint = null;
-          state.notify('Rally point cleared — troops muster at the barracks', 'info');
+          state.notify(tr('notice.rallyCleared'), 'info');
         } else if (tx >= 0 && tz >= 0 && tx < MAP_W && tz < MAP_H && !paths.isBlocked(tx, tz)) {
           rallyPoint = { x: tx + 0.5, z: tz + 0.5 };
-          state.notify('Rally point set — new troops will gather here', 'info');
+          state.notify(tr('notice.rallySet'), 'info');
         } else {
-          state.notify('Cannot set a rally point there', 'warn');
+          state.notify(tr('notice.cannotRally'), 'warn');
         }
       }
       return;
@@ -3917,7 +3916,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         // should work, not only round the patch of ground they stand on.
         return inBox(px, py) || inBox(px, py - SOLDIER_PICK_HEIGHT);
       }, false);
-      if (n) state.notify(`${n} selected`, 'info');
+      if (n) state.notify(tn('notice.selected', n, { n }), 'info');
       return;
     }
 
@@ -3933,7 +3932,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         // the button turns it off.
         if (!e.shiftKey) refreshOverlay(true);
       } else {
-        state.notify('Nothing there to pull down', 'warn');
+        state.notify(tr('notice.nothingToPull'), 'warn');
       }
       return;
     }
@@ -4064,8 +4063,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     }
     if (!best) return false;
     const n = army.selectType(best.type, add);
-    state.notify(`${n} ${SOLDIER_TYPES[best.type].label.toLowerCase()}` +
-                 `${n === 1 ? '' : 's'} selected`, 'info');
+    state.notify(tn('notice.unitSelected', n, { n, unit: SOLDIER_TYPES[best.type].label.toLowerCase() }), 'info');
     return true;
   }
 
@@ -4080,12 +4078,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    */
   function toggleHold(): void {
     const sel = army.selected;
-    if (!sel.length) { state.notify('Select troops first', 'warn'); return; }
+    if (!sel.length) { state.notify(tr('notice.selectTroops'), 'warn'); return; }
     const on = !army.allHolding;
     army.setHold(on);
     state.notify(on
-      ? `${sel.length} holding ground — they will not give chase`
-      : `${sel.length} on the attack`, 'info');
+      ? tr('notice.holdingGround', { n: sel.length })
+      : tr('notice.onAttack', { n: sel.length }), 'info');
   }
 
   /**
@@ -4104,7 +4102,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (placingPatrol) {
       placingPatrol = false;
       const n = army.orderPatrol(w.x, w.z);
-      state.notify(n ? `${n} on patrol` : 'They cannot reach there', n ? 'info' : 'warn');
+      state.notify(n ? tr('notice.onPatrol', { n }) : tr('notice.cannotReach'), n ? 'info' : 'warn');
       return true;
     }
 
@@ -4115,7 +4113,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     });
     if (post) {
       if (!manableTiles(state.buildings).has(`${post.x},${post.z}`)) {
-        state.notify('No stair to that wall — anchor it with a tower or gatehouse',
+        state.notify(tr('notice.noStair'),
                      'warn');
         return true;
       }
@@ -4131,15 +4129,15 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       const noStairs = sel.length > 0
         && sel.every(sd => sd.def.siege || sd.def.fourLegged);
       state.notify(
-        n ? `${n} to the ${post.def.label.toLowerCase()}`
-          : noStairs ? 'Nothing on four legs or wheels goes up there'
-          : 'They cannot reach it',
+        n ? tr('notice.toPost', { n, building: post.def.label.toLowerCase() })
+          : noStairs ? tr('notice.noWheels')
+          : tr('notice.cannotReachIt'),
         n ? 'info' : 'warn');
       return true;
     }
 
     const n = army.orderMove(w.x, w.z);
-    if (!n) state.notify('They cannot reach there', 'warn');
+    if (!n) state.notify(tr('notice.cannotReach'), 'warn');
     return true;
   }
 
@@ -4219,7 +4217,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    * started again. The banner says it instead, and it can be cleared.
    */
   function announceSpeed(): void {
-    if (!state.paused) state.notify(`Speed: ${SPEED_LEVELS[state.speed].label}`);
+    if (!state.paused) state.notify(tr('notice.speed', { label: SPEED_LEVELS[state.speed].label }));
   }
 
   window.addEventListener('keydown', e => {
@@ -4238,18 +4236,18 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // is the building, with the wrecking tool armed it is the tool;
       // otherwise it is the game itself.
       if (placingRally) { placingRally = false; document.body.style.cursor = ''; }
-      else if (placingPatrol) { placingPatrol = false; state.notify('Patrol cancelled', 'info'); }
+      else if (placingPatrol) { placingPatrol = false; state.notify(tr('notice.patrolCancelled'), 'info'); }
       else if (placement.selected) { placement.cancel(); refreshOverlay(); }
       else if (hud.demolishing) hud.setDemolish(false);
       else openPause();
     }
     if (k === 'g') {
       const n = toggleDrawbridges();
-      if (!n) state.notify('You have no drawbridges', 'warn');
+      if (!n) state.notify(tr('notice.noDrawbridges'), 'warn');
       else {
         const up = state.buildings.some(b => b.name === 'drawbridge' && b.raised);
-        state.notify(up ? `${n} drawbridge${n > 1 ? 's' : ''} raised`
-                        : `${n} drawbridge${n > 1 ? 's' : ''} dropped`, 'info');
+        state.notify(up ? tn('notice.bridgesRaised', n, { n })
+                        : tn('notice.bridgesDropped', n, { n }), 'info');
       }
     }
     if (k === 'f' && e.shiftKey) {
@@ -4263,7 +4261,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       const n = lightPitch();
       if (!n) {
         state.notify(state.buildings.some(b => b.name === 'pitch_ditch')
-          ? 'No enemy in the pitch yet' : 'You have no pitch ditches', 'warn');
+          ? tr('notice.noPitchEnemy') : tr('notice.noPitchDitches'), 'warn');
       }
     }
     if (k === ' ') {
@@ -4296,7 +4294,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       audio.setVolume(audio.volume > 0 ? 0 : 0.8);
       audio.silence();
       hud.syncSound();
-      state.notify(audio.volume > 0 ? 'Sound on' : 'Sound off');
+      state.notify(audio.volume > 0 ? tr('notice.soundOn') : tr('notice.soundOff'));
     }
     // BUILD_MENU decides how many there are; '6' was hard-coded when there
     // were seven groups, so Weapons already had no key before this.
@@ -4307,16 +4305,16 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (k === 't') hud.toggleStats();
     if (k === 'h') toggleHold();
     if (k === 'p') {
-      if (!army.selected.length) state.notify('Select troops first', 'warn');
+      if (!army.selected.length) state.notify(tr('notice.selectTroops'), 'warn');
       else {
         placingPatrol = true;
-        state.notify('Patrol: right-click the far end of their beat', 'info');
+        state.notify(tr('notice.patrolHint'), 'info');
       }
     }
     if (k === 'i') {
       // Where the frame's time goes, by system. A dev view like G: the
       // answer to "it stutters on a big map" is which line of this is fat.
-      if (profileOverlay.toggle()) state.notify('Frame timing shown (I to hide)');
+      if (profileOverlay.toggle()) state.notify(tr('notice.frameTiming'));
     }
     if (k === 'g') {
       // Debug view: paint every tile a unit is forbidden to walk on.
@@ -4326,7 +4324,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       debugBlocked = !debugBlocked;
       if (debugBlocked) {
         terrain.setOverlay((x, z) => paths.isBlocked(x, z));
-        state.notify('Debug: red = blocked for movement (G to hide)');
+        state.notify(tr('notice.debugBlocked'));
       } else {
         refreshOverlay(true);
       }
@@ -4373,12 +4371,6 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
    * Siege engines are the exception and go on costing timber and iron directly
    * -- an engine is built at the camp rather than issued from a store.
    */
-  /** "a barracks", "an engineers' guild" -- for the one message that needs it. */
-  function aOrAn(label: string): string {
-    const l = label.toLowerCase();
-    return /^[aeiou]/.test(l) ? `an ${l}` : `a ${l}`;
-  }
-
   /**
    * Flip a workshop between the two things it can make.
    *
@@ -4396,7 +4388,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (!b.def.alternate) return false;
     b.alt = !b.alt;
     const now = productionOf(b.def, b.alt)!;
-    state.notify(`${b.def.label} now makes ${RESOURCE_LABELS[now.output].toLowerCase()}`,
+    state.notify(tr('notice.nowMakes', { building: b.def.label, resource: RESOURCE_LABELS[now.output].toLowerCase() }),
                  'info');
     return true;
   }
@@ -4414,11 +4406,11 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
   function recruit(type: string): string {
     const def = SOLDIER_TYPES[type];
-    if (!def) return 'Unknown soldier';
+    if (!def) return tr('notice.unknownSoldier');
     const from = state.buildings.find(b => b.name === def.from);
-    if (!from) return `You need ${aOrAn(BUILDINGS[def.from]?.label ?? def.from)}`;
+    if (!from) return tr('notice.youNeed', { building: BUILDINGS[def.from]?.label ?? def.from });
     const barracks = from;
-    if (state.idle < 1) return 'No idle peasant to take up arms';
+    if (state.idle < 1) return tr('notice.noIdlePeasant');
     if (state.gold < def.gold) return tr('hud.notEnoughGold');
     if (!state.canAfford(def.cost)) {
       const missing = (Object.entries(def.cost) as [Resource, number][])
@@ -4428,10 +4420,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // player to the market; "no bows in the armoury" sends them to a
       // fletcher, which is the answer.
       const kit = missing.every(([r]) => isWeapon(r));
-      if (kit && !state.hasStore('armoury')) return 'You need an armoury';
+      if (kit && !state.hasStore('armoury')) return tr('notice.youNeedArmoury');
       return kit
-        ? `No ${names.join(' or ')} in the armoury`
-        : `Not enough ${names.join(' and ')}`;
+        ? tr('notice.noKitInArmoury', { names: names.join(` ${tr('list.or')} `) })
+        : tr('notice.notEnoughKit', { names: names.join(` ${tr('list.and')} `) });
     }
     state.gold -= def.gold;
     state.spend(def.cost);
@@ -4473,7 +4465,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       if (army.send(soldier, rx, rz)) soldier.ordered = true;
     }
     audio.play('recruit');
-    state.notify(`${def.label} recruited`, 'info');
+    state.notify(tr('notice.recruited', { unit: def.label }), 'info');
     return 'ok';
   }
 
@@ -4591,7 +4583,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     onDoused: (b) => {
       b.ablaze = 0;
       staticDirty = true;
-      state.notify(`The fire at your ${b.def.label.toLowerCase()} is out`, 'info');
+      state.notify(tr('notice.fireOut', { building: b.def.label.toLowerCase() }), 'info');
     },
     notify: (text, kind) => state.notify(text, kind),
   });
@@ -4831,7 +4823,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
     for (const done of finished) {
       const who = mp!.nameOfGlobal(done.slot);
-      state.notify(`${who} has ${done.win ? 'won their war' : 'been beaten'}.`, 'info');
+      state.notify(done.win ? tr('notice.hasWon', { who }) : tr('notice.hasBeenBeaten', { who }), 'info');
     }
   }
 
@@ -5033,14 +5025,14 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         hud.showGhost(mouseX, mouseY,
           runPlan.count
             ? `${def.label} × ${runPlan.count} · ${runCost(placement.selected, runPlan.count)}`
-            : placement.lastCheck.reason || 'Nothing can be laid here',
+            : placement.lastCheck.reason || tr('notice.nothingLaid'),
           runPlan.count > 0);
       } else {
         // A turnable building says so on its ghost -- ", ." is the whole
         // instruction, and the ghost is the one place a player is looking
         // at the moment it applies.
         hud.showGhost(mouseX, mouseY,
-          ok ? (placement.turnable ? `${def.label} \u00b7 , . to turn` : def.label)
+          ok ? (placement.turnable ? tr('notice.toTurn', { building: def.label }) : def.label)
              : placement.lastCheck.reason, ok);
       }
     } else {
@@ -5057,7 +5049,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       const what = pointerOnWorld || !edgePointer ? describeAt(t.x, t.z) : null;
       if (what) {
         hud.showTip(mouseX, mouseY,
-          hud.demolishing && !what.foe ? `Pull down ${what.title}` : what.title,
+          hud.demolishing && !what.foe ? tr('notice.pullDown', { what: what.title }) : what.title,
           what.sub, what.foe);
       } else hud.hideTip();
     }
@@ -5254,7 +5246,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (mine) {
       const def = mine.def;
       const bits: string[] = [];
-      if (def.workers) bits.push(`${mine.staff}/${def.workers} worker${def.workers > 1 ? 's' : ''}`);
+      if (def.workers) bits.push(tn('tip.workers', def.workers, { have: mine.staff, want: def.workers }));
       const making = productionOf(def, mine.alt);
       if (making) {
         bits.push(`${making.amount} ${goodName(making.output, making.amount)}`
@@ -5262,7 +5254,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         // The season, where it is felt: hover the farm and the blight is
         // written on it, long after the herald's line has scrolled away.
         const luck = fortunes.factor(making.output);
-        if (luck !== 1) bits.push(luck > 1 ? `good season ×${luck}` : `bad season ×${luck}`);
+        if (luck !== 1) bits.push(luck > 1 ? tr('tip.goodSeason', { n: luck }) : tr('tip.badSeason', { n: luck }));
       }
       if (def.alternate) {
         // The switch has no button anywhere, so the tooltip has to be the
@@ -5270,38 +5262,38 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         // Plural here whatever the batch size: this names the product line
         // ("make pikes"), not a count of them the way the line above does.
         const other = productionOf(def, !mine.alt)!;
-        bits.push(`click to make ${RESOURCE_LABELS[other.output].toLowerCase()}`);
+        bits.push(tr('tip.clickToMake', { resource: RESOURCE_LABELS[other.output].toLowerCase() }));
       }
       // Same again for the gate: the tooltip is the only place it is explained.
       if (def.name === 'gatehouse') {
-        bits.push(mine.raised ? 'shut — click to open' : 'open — click to shut');
+        bits.push(mine.raised ? tr('tip.gateShut') : tr('tip.gateOpen'));
       }
-      if (mine.undug) bits.push('marked out — waiting to be dug');
-      if (mine.ablaze) bits.push('BURNING');
-      if (def.housing) bits.push(`houses ${def.housing}`);
+      if (mine.undug) bits.push(tr('tip.markedOut'));
+      if (mine.ablaze) bits.push(tr('tip.burning'));
+      if (def.housing) bits.push(tr('tip.houses', { n: def.housing }));
       if (def.storeFor === 'stockpile' || def.storeFor === 'granary') {
         // Store squares hold nothing themselves; what sits on this one comes
         // from the yard layout, which is what the player can actually see.
         const pile = state.layoutFor(def.storeFor).piles
           .find(q => q.x === mine.x && q.z === mine.z);
-        bits.push(pile ? `${pile.count} ${pile.res}` : 'empty');
+        bits.push(pile ? `${pile.count} ${pile.res ? (RESOURCE_LABELS[pile.res] ?? pile.res) : ''}` : tr('tip.empty'));
       } else if (def.storeFor === 'armoury') {
         // The armoury pools its room, so the useful number is the town's whole
         // stock of kit against what its armouries can hold.
-        bits.push(`${state.armouryUsed} / ${state.armouryCapacity} weapons`);
+        bits.push(tr('tip.weapons', { used: state.armouryUsed, cap: state.armouryCapacity }));
       }
       const held = Object.entries(mine.held).filter(([, n]) => (n ?? 0) > 0);
       // A shed's stock, and equally a quarry yard's: what is standing on the
       // ground waiting to be carried is exactly what a player wondering where
       // their stone has got to needs to read.
       const what = (rows: [string, number | undefined][]) =>
-        rows.map(([r, n]) => `${n} ${r}`).join(', ');
+        rows.map(([r, n]) => `${n} ${RESOURCE_LABELS[r as Resource] ?? r}`).join(', ');
       if (def.storeAll) {
         // One shelf for all the storehouses together, so the useful number
         // is the town's, as for the armoury.
-        bits.push(`shelf ${state.shelfUsed} / ${state.shelfCapacity} — takes and gives out any good`);
+        bits.push(tr('tip.shelf', { used: state.shelfUsed, cap: state.shelfCapacity }));
       } else if ((def.needsHauler || def.hauler) && held.length) {
-        bits.push(def.needsHauler ? `${what(held)} waiting to be hauled` : what(held));
+        bits.push(def.needsHauler ? tr('tip.waitingHaul', { what: what(held) }) : what(held));
       }
       const full = buildingHp(def);
       if (mine.hp < full) bits.push(`${Math.max(0, Math.round(mine.hp))}/${full} hp`);
@@ -5315,8 +5307,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         const def = BUILDINGS[b.name];
         const full = buildingHp(def);
         const bits = [f.name];
-        if (b.undug) bits.push('marked out');
-        if (b.ablaze) bits.push('burning');
+        if (b.undug) bits.push(tr('tip.markedOutShort'));
+        if (b.ablaze) bits.push(tr('tip.burningLower'));
         if (b.hp < full) bits.push(`${Math.max(0, Math.round(b.hp))}/${full} hp`);
         return { title: def.label, sub: bits.join(' · '), foe: true };
       }
@@ -5351,7 +5343,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         x: sx,
         // Clear of the building itself rather than sitting on its roof.
         y: sy - 34,
-        text: want - b.staff === want ? 'no worker' : `short ${want - b.staff}`,
+        text: want - b.staff === want ? tr('tip.noWorker') : tr('tip.shortStaff', { n: want - b.staff }),
       });
       if (troubleBuf.length >= MAX_FLAGS) break;
     }
@@ -6126,7 +6118,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (!saveMatchResume(mp.id, mp.you, snapshot()) && !warnedMatchResumeStorage) {
       warnedMatchResumeStorage = true;
       console.warn('[multiplayer] this browser could not store a local recovery snapshot');
-      state.notify('This browser cannot save a recovery copy for this match.', 'warn');
+      state.notify(tr('notice.noRecovery'), 'warn');
     }
   }
   if (mp) window.addEventListener('pagehide', () => persistMatchResume(true));
@@ -6215,12 +6207,13 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       const dx = f.keep.x - me.x, dz = f.keep.z - me.z;
       const ns = Math.abs(dz) > Math.abs(dx) * 0.4 ? (dz < 0 ? 'north' : 'south') : '';
       const ew = Math.abs(dx) > Math.abs(dz) * 0.4 ? (dx < 0 ? 'west' : 'east') : '';
-      return `${f.name} to the ${ns && ew ? `${ns}-${ew}` : ns || ew}`;
+      const dirKey = ns && ew ? `${ns}${ew}` : ns || ew;
+      return dirKey ? `${f.name} ${tr('dir.' + dirKey)}` : f.name;
     };
     const list = factions.map(whereabouts);
     const said = list.length === 1 ? list[0]
-      : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
-    state.notify(`Your rival${factions.length === 1 ? '' : 's'}: ${said}.`);
+      : `${list.slice(0, -1).join(', ')} ${tr('list.and')} ${list[list.length - 1]}`;
+    state.notify(tn('notice.yourRival', factions.length, { names: said }));
   }
 
   // Debug handle: lets the sim be inspected and driven from the console
@@ -6321,7 +6314,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // Prepare the scene without rendering it: a render here would synchronously
   // compile the shaders before compileAsync ever had a chance to help.
   if (models) {
-    bar.complete('warming up the graphics…');
+    bar.complete(tr('loading.warming'));
     await new Promise(r => setTimeout(r, 0));   // let the text paint
     drawScene(false);
     await renderer.compileAsync(scene, iso.camera);

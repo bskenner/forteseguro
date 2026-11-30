@@ -108,6 +108,15 @@ export class Accounts {
     this.#attempts.set(ip, rec);
   }
 
+
+  /** Player-facing error: English `error` stays as a fallback; `k`/`p` is what a current client translates. */
+  #fail(error, k, field, p) {
+    const out = { error, k };
+    if (field) out.field = field;
+    if (p) out.p = p;
+    return out;
+  }
+
   // --- the three things a player can do -------------------------------------
 
   /**
@@ -120,21 +129,21 @@ export class Accounts {
     password = String(password ?? '');
 
     if (!USERNAME_RE.test(username)) {
-      return { error: 'A username is 3 to 16 letters, digits, - or _.', field: 'username' };
+      return this.#fail('A username is 3 to 16 letters, digits, - or _.', 'auth.usernameRules', 'username');
     }
     if (!EMAIL_RE.test(email)) {
-      return { error: 'That does not look like an email address.', field: 'email' };
+      return this.#fail('That does not look like an email address.', 'auth.badEmail', 'email');
     }
     if (password.length < MIN_PASSWORD) {
-      return { error: `A password needs at least ${MIN_PASSWORD} characters.`, field: 'password' };
+      return this.#fail(`A password needs at least ${MIN_PASSWORD} characters.`, 'auth.passwordMin', 'password', { n: MIN_PASSWORD });
     }
     const usernameLower = username.toLowerCase();
     const emailLower = email.toLowerCase();
     if (this.#accounts.some(a => a.usernameLower === usernameLower)) {
-      return { error: 'That name is taken.', field: 'username' };
+      return this.#fail('That name is taken.', 'auth.nameTaken', 'username');
     }
     if (this.#accounts.some(a => a.emailLower === emailLower)) {
-      return { error: 'There is already an account for that address.', field: 'email' };
+      return this.#fail('There is already an account for that address.', 'auth.emailTaken', 'email');
     }
 
     const salt = randomBytes(16).toString('hex');
@@ -151,7 +160,7 @@ export class Accounts {
       await this.#store.insertAccount(account);
     } catch (error) {
       if (error.code === '23505') {
-        return { error: 'That name or email is already registered.', field: 'username' };
+        return this.#fail('That name or email is already registered.', 'auth.alreadyRegistered', 'username');
       }
       throw error;
     }
@@ -162,12 +171,12 @@ export class Accounts {
 
   async login({ name, password }, ip = '?') {
     const wait = this.#throttled(ip);
-    if (wait) return { error: `Too many attempts. Try again in ${Math.ceil(wait / 60)} min.` };
+    if (wait) return this.#fail(`Too many attempts. Try again in ${Math.ceil(wait / 60)} min.`, 'auth.tooMany', undefined, { n: Math.ceil(wait / 60) });
 
     const account = this.#byLogin(name);
     // One message for both halves: saying WHICH was wrong tells a stranger
     // whether a name exists.
-    const no = { error: 'Wrong name or password.' };
+    const no = this.#fail('Wrong name or password.', 'auth.wrongPassword');
     if (!account) { this.#failed(ip); return no; }
     if (!await this.#verify(account, String(password ?? ''))) { this.#failed(ip); return no; }
 
@@ -179,12 +188,12 @@ export class Accounts {
 
   async changePassword(id, { current, next }) {
     const account = this.byId(id);
-    if (!account) return { error: 'No such account.' };
+    if (!account) return this.#fail('No such account.', 'auth.noAccount');
     if (!await this.#verify(account, String(current ?? ''))) {
-      return { error: 'That is not your current password.', field: 'current' };
+      return this.#fail('That is not your current password.', 'auth.notCurrentPassword', 'current');
     }
     if (String(next ?? '').length < MIN_PASSWORD) {
-      return { error: `A password needs at least ${MIN_PASSWORD} characters.`, field: 'next' };
+      return this.#fail(`A password needs at least ${MIN_PASSWORD} characters.`, 'auth.passwordMin', 'next', { n: MIN_PASSWORD });
     }
     account.salt = randomBytes(16).toString('hex');
     account.hash = await this.#hash(next, account.salt);

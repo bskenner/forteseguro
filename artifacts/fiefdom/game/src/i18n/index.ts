@@ -9,7 +9,7 @@ registerTables(pt, en);
 
 export {
   t, tn, getLocale, setLocale, initLocale, setStorage, parseLocale,
-  bindI18n, refreshI18nBindings, hasKey, tableKeys, noteText,
+  bindI18n, refreshI18nBindings, hasKey, tableKeys, noteText, authText,
   LOCALE_KEY, LOCALE_EVENT,
   type Locale, type Params, type StorageLike,
 } from './locale';

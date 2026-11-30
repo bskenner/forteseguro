@@ -9,6 +9,7 @@ import {
   encodeMap, saveMap, hashVariant, auditMap, decodeArrays, KEEP_COLOURS,
   groundFromImage, ensureRoom, auditKeeps, type CustomMap,
 } from '../game/custom';
+import { t } from '../i18n';
 
 /**
  * The map editor.
@@ -160,45 +161,45 @@ async function run(
   };
 
   const head = el('div', root, 'panel', 'head');
-  head.innerHTML = '<b>MAP EDITOR</b><span class="st"></span>';
+  head.innerHTML = `<b>${t('editor.title')}</b><span class="st"></span>`;
   const stat = head.querySelector('.st')!;
 
   const tools = el('div', root, 'panel', 'tools');
-  el('div', tools, 'lbl').textContent = 'Ground';
+  el('div', tools, 'lbl').textContent = t('editor.ground');
   const gGrid = el('div', tools, 'grid');
   const gBtns: HTMLButtonElement[] = [];
   BRUSHES.forEach((b, i) => {
     const btn = document.createElement('button');
-    btn.innerHTML = `<span class="sw" style="background:${b.swatch}"></span>${b.label}`;
-    btn.title = `${b.label}  (${b.key})`;
+    btn.innerHTML = `<span class="sw" style="background:${b.swatch}"></span>${t('editor.terrain.' + b.g)}`;
+    btn.title = `${t('editor.terrain.' + b.g)}  (${b.key})`;
     btn.onclick = () => { tool = { kind: 'paint', ground: i }; syncTools(); };
     gBtns.push(btn); gGrid.appendChild(btn);
   });
 
-  el('div', tools, 'lbl').textContent = 'Height';
+  el('div', tools, 'lbl').textContent = t('editor.height');
   const hSeg = el('div', tools, 'seg');
   const raise = document.createElement('button');
-  raise.textContent = 'Raise  (Q)';
+  raise.textContent = t('editor.raise');
   raise.onclick = () => { tool = { kind: 'raise' }; syncTools(); };
   const lower = document.createElement('button');
-  lower.textContent = 'Lower  (Z)';
+  lower.textContent = t('editor.lower');
   lower.onclick = () => { tool = { kind: 'lower' }; syncTools(); };
   hSeg.append(raise, lower);
 
-  el('div', tools, 'lbl').textContent = 'Keeps';
+  el('div', tools, 'lbl').textContent = t('editor.keeps');
   const kGrid = el('div', tools, 'grid');
   const kBtns: HTMLButtonElement[] = [];
   KEEP_COLOURS.forEach((c, i) => {
     const btn = document.createElement('button');
     btn.innerHTML = `<span class="sw" style="background:${c.css}"></span>${c.name}`;
     btn.title = i === 0
-      ? 'Click the map to set where you begin'
-      : `Click the map to seat ${c.name}`;
+      ? t('editor.clickBegin')
+      : t('editor.clickSeat', { name: c.name });
     btn.onclick = () => { tool = { kind: 'keep', who: i }; syncTools(); };
     kBtns.push(btn); kGrid.appendChild(btn);
   });
   const clearKeeps = document.createElement('button');
-  clearKeeps.textContent = 'Clear keeps';
+  clearKeeps.textContent = t('editor.clearKeeps');
   clearKeeps.style.cssText = 'width:100%;text-align:center;margin-top:4px';
   clearKeeps.onclick = () => {
     start = null;
@@ -207,13 +208,13 @@ async function run(
   };
   tools.appendChild(clearKeeps);
   const roomBtn = document.createElement('button');
-  roomBtn.textContent = 'Room to farm';
-  roomBtn.title = 'Lay a meadow and an outcrop beside any keep that has none in reach';
+  roomBtn.textContent = t('editor.roomToFarm');
+  roomBtn.title = t('editor.roomHint');
   roomBtn.style.cssText = 'width:100%;text-align:center;margin-top:4px';
-  roomBtn.onclick = () => { warnBox.innerHTML = fixRoom() || 'Every keep has room to farm, quarry and mine.'; };
+  roomBtn.onclick = () => { warnBox.innerHTML = fixRoom() || t('editor.roomOk'); };
   tools.appendChild(roomBtn);
 
-  el('div', tools, 'lbl').textContent = 'Brush';
+  el('div', tools, 'lbl').textContent = t('editor.brush');
   const sSeg = el('div', tools, 'seg');
   const sBtns: HTMLButtonElement[] = [];
   SIZES.forEach(s => {
@@ -223,16 +224,10 @@ async function run(
     sBtns.push(btn); sSeg.appendChild(btn);
   });
 
-  el('div', tools, 'hint').innerHTML =
-    '<b>Arrows / WASD</b> move the view<br>'
-    + 'drag to paint &nbsp; right-drag also pans<br>'
-    + 'wheel zooms &nbsp; R / E rotate<br>'
-    + '<b>[ ]</b> brush size &nbsp; <b>1-7</b> ground<br>'
-    + 'pick a keep, then click where it goes<br>'
-    + 'a keep without farmland in reach gets a meadow';
+  el('div', tools, 'hint').innerHTML = t('editor.keysHint');
 
   const act = el('div', root, 'panel', 'act');
-  el('div', act, 'lbl').textContent = 'Map name';
+  el('div', act, 'lbl').textContent = t('editor.mapName');
   const nameRow = el('div', act, 'seg');
   const nameIn = document.createElement('input');
   nameIn.value = name;
@@ -241,11 +236,11 @@ async function run(
   const another = document.createElement('button');
   another.className = 'dice';
   another.textContent = '\u21bb';
-  another.title = 'Another name';
+  another.title = t('editor.anotherName');
   another.onclick = () => { name = mapName(Math.random); nameIn.value = name; };
   nameRow.appendChild(another);
 
-  el('div', act, 'lbl').textContent = 'Rival lords';
+  el('div', act, 'lbl').textContent = t('editor.rivalLords');
   const lSeg = el('div', act, 'seg');
   const lBtns: HTMLButtonElement[] = [];
   [0, 1, 2, 3].forEach(n => {
@@ -255,31 +250,30 @@ async function run(
     lBtns.push(btn); lSeg.appendChild(btn);
   });
 
-  el('div', act, 'lbl').textContent = 'Vegetation';
+  el('div', act, 'lbl').textContent = t('editor.vegetation');
   const tSeg = el('div', act, 'seg');
   const tBtns: HTMLButtonElement[] = [];
   // Re-scaled with the base density. "Few" means visibly sparse, not "half of
   // a forest", which is what 0.5 of the old figures came out as.
   const TREES = [0, 0.35, 1, 1.8];
-  ['None', 'Few', 'Some', 'Many'].forEach((lab, i) => {
+  (['none', 'few', 'some', 'many'] as const).forEach((lab, i) => {
     const btn = document.createElement('button');
-    btn.textContent = lab;
+    btn.textContent = t('editor.veg.' + lab);
     btn.onclick = () => { trees = TREES[i]; syncTools(); };
     tBtns.push(btn); tSeg.appendChild(btn);
   });
 
-  el('div', act, 'lbl').textContent = 'From a picture';
+  el('div', act, 'lbl').textContent = t('editor.fromPicture');
   const fileIn = document.createElement('input');
   fileIn.type = 'file';
   fileIn.accept = 'image/*';
   fileIn.style.display = 'none';
   act.appendChild(fileIn);
   const importBtn = document.createElement('button');
-  importBtn.textContent = 'Import image…';
+  importBtn.textContent = t('editor.importImage');
   importBtn.onclick = () => fileIn.click();
   act.appendChild(importBtn);
-  el('div', act, 'hint').textContent =
-    'Best from a top-down minimap. Ground only — hills stay yours to paint.';
+  el('div', act, 'hint').textContent = t('editor.bestFromMinimap');
 
   const importImage = async (src: Blob | string) => {
     const img = new Image();
@@ -287,7 +281,7 @@ async function run(
     try {
       await new Promise<void>((ok, fail) => {
         img.onload = () => ok();
-        img.onerror = () => fail(new Error('that file could not be read as an image'));
+        img.onerror = () => fail(new Error(t('editor.badImageFile')));
         img.src = url;
       });
       const g = groundFromImage(img, W, H, img.naturalWidth, img.naturalHeight);
@@ -296,11 +290,11 @@ async function run(
       dirty = true;
       updateStat();
       warnBox.innerHTML =
-        `Read ${img.naturalWidth}x${img.naturalHeight} into the ground. `
-        + 'Paint over anything it got wrong.'
+        t('editor.readImage', { w: img.naturalWidth, h: img.naturalHeight })
+        + ' ' + t('editor.paintOver')
         + (fixRoom() ? '<br>' + fixRoom.last : '');
     } catch (e) {
-      warnBox.textContent = e instanceof Error ? e.message : 'could not read that image';
+      warnBox.textContent = e instanceof Error ? e.message : t('editor.badImage');
     } finally {
       if (typeof src !== 'string') URL.revokeObjectURL(url);
     }
@@ -311,13 +305,13 @@ async function run(
     fileIn.value = '';
   };
 
-  el('div', act, 'lbl').textContent = 'Map';
+  el('div', act, 'lbl').textContent = t('editor.map');
   const saveBtn = document.createElement('button');
   saveBtn.className = 'go';
-  saveBtn.textContent = 'SAVE MAP';
+  saveBtn.textContent = t('editor.saveMap');
   act.appendChild(saveBtn);
   const backBtn = document.createElement('button');
-  backBtn.textContent = 'Back to menu';
+  backBtn.textContent = t('editor.back');
   act.appendChild(backBtn);
   const warnBox = el('div', act, 'warn');
 
@@ -379,7 +373,7 @@ async function run(
     // A single meadow is 81 tiles of 40,000: present, and not "0%".
     const pct = (n: number) => { const r = Math.round((n / ground.length) * 100); return r === 0 && n > 0 ? '<1' : String(r); };
     stat.textContent = BRUSHES
-      .map((b, i) => `${b.label} ${pct(counts[i])}%`)
+      .map((b, i) => `${t('editor.terrain.' + b.g)} ${pct(counts[i])}%`)
       .filter((_, i) => counts[i] > 0)
       .join('  ·  ');
   }
@@ -466,13 +460,14 @@ async function run(
       if (!p || (who !== undefined && i !== who)) return;
       const others = spots.filter((o, j) => o && j !== i) as { x: number; z: number }[];
       const { laid, failed } = ensureRoom(terrain, ground, p, others);
-      const whose = i === 0 ? 'your keep' : `the ${KEEP_COLOURS[i].name}\u2019s keep`;
+      const whose = i === 0 ? t('editor.yourKeep') : t('editor.theirKeep', { name: KEEP_COLOURS[i].name });
+      const piece = (s: string) => s === 'a meadow' ? t('editor.aMeadow') : s === 'a rock outcrop' ? t('editor.aOutcrop') : s;
       if (laid.length) {
         changed = true;
-        lines.push(`Laid ${laid.join(' and ')} beside ${whose}.`);
+        lines.push(t('editor.laidBeside', { what: laid.map(piece).join(` ${t('list.and')} `), whose }));
       }
       if (failed.length) {
-        lines.push(`No dry ground for ${failed.join(' or ')} beside ${whose}.`);
+        lines.push(t('editor.noDry', { what: failed.map(piece).join(` ${t('list.or')} `), whose }));
       }
     });
     if (changed) {
@@ -593,7 +588,7 @@ async function run(
                         terrain.corners, ground, lords, trees, existing?.id,
                         start, seated);
     const err = saveMap(m);
-    if (err) { warnBox.textContent = `Not saved: ${err}`; return; }
+    if (err) { warnBox.textContent = t('editor.notSaved', { err }); return; }
     const near: string[] = [];
     const all = [start, ...seated].filter(Boolean) as { x: number; z: number }[];
     for (let a = 0; a < all.length; a++) {
@@ -602,7 +597,7 @@ async function run(
         if (d < 45) near.push(`Two keeps are only ${d} tiles apart.`);
       }
     }
-    warnBox.innerHTML = `Saved as <b>${m.name}</b>.`
+    warnBox.innerHTML = t('editor.savedAs', { name: m.name })
       + (audit.warnings.length ? '<br>' + audit.warnings.join('<br>') : '')
       + (near.length ? '<br>' + near.join('<br>') : '');
   };

@@ -22,6 +22,7 @@ import { KEEP_COLOURS, decodeArrays, type CustomMap } from '../game/custom';
 // Harsh -- printed on the card. This is how hard the rival lords PLAY, which
 // is the thing this screen sets.
 import { DIFFICULTY, type Difficulty } from '../game/lord';
+import { t } from '../i18n/locale';
 
 export interface Seat {
   x: number;
@@ -135,7 +136,7 @@ export function lordScreen(
     root.appendChild(h1);
     const sub = document.createElement('div');
     sub.className = 'sub';
-    sub.textContent = plan ? plan.sub : 'CHOOSE YOUR ENEMIES · CHOOSE YOUR GROUND';
+    sub.textContent = plan ? plan.sub : t('lords.tagline');
     root.appendChild(sub);
 
     // The map itself, obtained exactly as the game will obtain it: generated
@@ -298,7 +299,7 @@ export function lordScreen(
         row.classList.toggle('on', i === picking);
         row.classList.toggle('off', !seats[i]);
         const at = row.querySelector('.at')!;
-        at.textContent = seats[i] ? `${seats[i]!.x}, ${seats[i]!.z}` : 'not playing';
+        at.textContent = seats[i] ? `${seats[i]!.x}, ${seats[i]!.z}` : t('lords.notPlaying');
       });
     };
 
@@ -314,7 +315,7 @@ export function lordScreen(
       dot.style.background = c.css;
       const nm = document.createElement('span');
       nm.className = 'nm';
-      nm.textContent = plan ? c.name : (i === 0 ? 'You' : c.name);
+      nm.textContent = plan ? c.name : (i === 0 ? t('lords.you') : c.name);
       const at = document.createElement('span');
       at.className = 'at';
       row.append(dot, nm, at);
@@ -324,19 +325,19 @@ export function lordScreen(
       // the host's to edit -- the lobby settled it.
       if (i > 0 && !plan) {
         const tog = document.createElement('button');
-        tog.textContent = seats[i] ? 'Remove' : 'Add';
+        tog.textContent = seats[i] ? t('lords.remove') : t('lords.add');
         tog.onclick = e => {
           e.stopPropagation();
           if (seats[i]) {
             seats[i] = null;
           } else {
             const s = autoSeat();
-            if (!s) { warn.textContent = 'No room left far enough from the others.'; return; }
+            if (!s) { warn.textContent = t('lords.noRoom'); return; }
             seats[i] = s;
             picking = i;
           }
           warn.textContent = '';
-          tog.textContent = seats[i] ? 'Remove' : 'Add';
+          tog.textContent = seats[i] ? t('lords.remove') : t('lords.add');
           draw();
         };
         row.appendChild(tog);
@@ -353,17 +354,13 @@ export function lordScreen(
 
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = plan
-      ? 'Click a player, then click the map to move their keep. '
-        + 'Green, rock and iron ore near a keep is what makes a start playable.'
-      : 'Click a lord, then click the map to move his keep. '
-        + 'Green, rock and iron ore near a keep is what makes a start playable.';
+    hint.textContent = plan ? t('lords.hintPlan') : t('lords.hint');
     side.appendChild(hint);
     side.appendChild(warn);
 
     const diffWrap = document.createElement('div');
     diffWrap.className = 'diff';
-    diffWrap.innerHTML = '<span class="lbl">THEY PLAY</span>';
+    diffWrap.innerHTML = `<span class="lbl">${t('lords.theyPlay')}</span>`;
     const diffBtns: Record<string, HTMLButtonElement> = {};
     for (const d of DIFFS) {
       const b = document.createElement('button');
@@ -383,23 +380,23 @@ export function lordScreen(
       const x = Math.round((ev.clientX - r.left) / r.width * W);
       const z = Math.round((ev.clientY - r.top) / r.height * H);
       if (x < 8 || z < 8 || x > W - 9 || z > H - 9) {
-        warn.textContent = 'Too close to the edge of the world.';
+        warn.textContent = t('lords.tooCloseEdge');
         return;
       }
       // The same test the game applies when it seats a keep, so a spot
       // accepted here cannot be refused a moment later.
       if (!isBuildable(field, x - 1, z - 1, 5, 5)) {
-        warn.textContent = 'A keep needs five tiles of level ground.';
+        warn.textContent = t('lords.keepNeedsFive');
         return;
       }
       if (!dryGround(x, z)) {
-        warn.textContent = 'Nothing stands in water or bog. Seat it on dry ground.';
+        warn.textContent = t('lords.notInWater');
         return;
       }
       const clash = seats.some((s, i) =>
         s && i !== picking && Math.hypot(s.x - x, s.z - z) < separation);
       if (clash) {
-        warn.textContent = `Keep them at least ${separation} tiles apart.`;
+        warn.textContent = t('lords.keepApart', { n: separation });
         return;
       }
       warn.textContent = '';
@@ -415,17 +412,16 @@ export function lordScreen(
 
     const back = document.createElement('button');
     back.className = 'back';
-    back.textContent = '← Another map';
+    back.textContent = t('lords.anotherMap');
     back.onclick = () => { leave(); resolve(null); };
     acts.appendChild(back);
 
     const go = document.createElement('button');
     go.className = 'go';
-    go.textContent = plan ? plan.action : 'BEGIN';
+    go.textContent = plan ? plan.action : t('lobby.begin');
     go.onclick = () => {
       if (plan && seats.some(s => !s)) {
-        warn.textContent = 'Every player needs a keep. Click an empty row, '
-          + 'then click the map.';
+        warn.textContent = t('lords.everyNeedsKeep');
         return;
       }
       leave();

@@ -466,38 +466,38 @@ export class GameState {
     const variety = FOOD_VARIETY_BONUS[Math.min(FOOD_VARIETY_BONUS.length - 1, this.foodVariety)];
     out.push({
       label: this.foodVariety > 1
-        ? `Food variety (${this.foodVariety} kinds)`
-        : 'Food variety (one kind)',
+        ? tn('pop.foodVariety', this.foodVariety, { n: this.foodVariety })
+        : tn('pop.foodVariety', 1),
       value: variety, cat: 'food',
     });
 
     if (this.innCapacity > 0) {
       out.push({
-        label: `Ale (${Math.round(this.aleCoverage * 100)}% drinking)`,
+        label: t('pop.ale', { n: Math.round(this.aleCoverage * 100) }),
         value: ALE_POPULARITY_MAX * this.aleCoverage, cat: 'food',
       });
     }
     const religion = this.religionCoverage;
     if (religion > 0) {
       out.push({
-        label: `Religion (${Math.round(religion * 100)}% at church)`,
+        label: t('pop.religion', { n: Math.round(religion * 100) }),
         value: RELIGION_POPULARITY_MAX * religion, cat: 'food',
       });
     }
     const health = this.healthCoverage;
     if (health > 0) {
       out.push({
-        label: `Health (${Math.round(health * 100)}% near a pharmacy)`,
+        label: t('pop.health', { n: Math.round(health * 100) }),
         value: HEALTH_POPULARITY_MAX * health, cat: 'food',
       });
     }
     const beauty = this.beautyBonus;
-    if (beauty > 0) out.push({ label: 'Gardens', value: beauty, cat: 'food' });
+    if (beauty > 0) out.push({ label: t('pop.gardens'), value: beauty, cat: 'food' });
     const fear = this.fearEffect;
-    if (fear) out.push({ label: 'Rule by fear', value: fear.popularity, cat: 'fear' });
+    if (fear) out.push({ label: t('pop.fear'), value: fear.popularity, cat: 'fear' });
     if (this.hunger > 0.02) {
       out.push({
-        label: this.hunger > 0.6 ? 'People are starving!' : 'Food running short',
+        label: this.hunger > 0.6 ? t('pop.starving') : t('pop.foodShort'),
         value: -45 * this.hunger, cat: 'food',
       });
     }
@@ -506,7 +506,7 @@ export class GameState {
       // untaxed town's +6, so a full settlement could never pass 67 no matter
       // what else it did -- and the cap on population is already the real
       // pressure to build more housing. Stronghold has no such penalty at all.
-      out.push({ label: 'Overcrowded', value: -2, cat: 'fear' });
+      out.push({ label: t('pop.overcrowded'), value: -2, cat: 'fear' });
     }
     return out;
   }
