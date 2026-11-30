@@ -429,7 +429,11 @@ export class Lobby {
    */
   #relay(conn, msg) {
     const [m, p] = this.#mine(conn);
-    if (!m || !p || m.state !== 'playing') return;
+    // Replit integration: a `dead` is still passed on after the match is over.
+    // The loser's `over` can be what ends it, and older clients send `dead`
+    // after `over`; dropping it left the winner facing a beaten castle.
+    if (!m || !p) return;
+    if (m.state !== 'playing' && !(m.state === 'over' && msg.k === 'dead')) return;
     // This is protocol validation, not server-side combat simulation: the
     // original game remains peer-authoritative. Reject malformed, self-owned,
     // misaddressed, friendly-fire, and implausibly large hit reports here.

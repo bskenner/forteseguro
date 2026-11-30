@@ -306,7 +306,13 @@ export class MatchRuntime {
       return;
     }
     if (msg.t === 'out') {
-      this.finished.push({ slot: Number(msg.slot), win: !!msg.win });
+      const slot = Number(msg.slot);
+      this.finished.push({ slot, win: !!msg.win });
+      // Replit integration: a player who reports a loss is beaten, whether or
+      // not their own `dead` makes it through (an older client sends it after
+      // `over`, by which time the server may have closed the match).
+      const f = this.remote.get(slot);
+      if (f && !msg.win) f.defeated = true;
       return;
     }
     if (msg.t !== 'sim') return;

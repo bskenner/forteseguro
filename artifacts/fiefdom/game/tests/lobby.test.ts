@@ -58,6 +58,14 @@ test('legitimate hostile damage is routed only to the target owner', () => {
   assert.equal(hits[0].n, 18);
 });
 
+test('a loser\'s dead is still relayed after their over has ended the match', () => {
+  const { host, guest } = startedPair();
+  guest.send({ t: 'over', win: false });
+  guest.send({ t: 'sim', k: 'dead', g: 1 });
+  assert.equal(host.conn.messages.filter(m => m.t === 'out').length, 1);
+  assert.deepEqual(host.conn.messages.filter(m => m.t === 'sim').map(m => m.k), ['dead']);
+});
+
 test('self, misaddressed and oversized hit reports are dropped', () => {
   const { host, guest } = startedPair();
   const attacks = [

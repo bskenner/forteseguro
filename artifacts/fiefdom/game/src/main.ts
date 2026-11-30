@@ -3258,15 +3258,19 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // Tell the match how it went, before anything below can throw. The others
     // need to know whether to keep fighting; the server needs to know when the
     // match is done.
-    mp?.report(win);
+    //
     // A beaten player's castle would otherwise stand on every other screen for
     // the rest of the match: nothing arrives to take it down, because this
     // client stops having anything to say about it. Saying so explicitly is the
     // only way the others find out.
-    if (mp && !win) {
-      mp.declareDead(mp.you);
-      mp.stopBroadcasting();
-    }
+    //
+    // Replit integration: `dead` goes out BEFORE `over`. In a two-player match
+    // the loser's `over` ends the match on the server, which then relayed no
+    // more simulation messages -- so the winner never heard the loser was
+    // dead, never saw them beaten, and never got the victory screen.
+    if (mp && !win) mp.declareDead(mp.you);
+    mp?.report(win);
+    if (mp && !win) mp.stopBroadcasting();
 
     if (win) {
       for (const f of factions) {
@@ -6163,10 +6167,21 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       if (s) s.hold = true;
     };
 
+    // Replit integration: never for a faction somebody else simulates. Another
+    // player's lord (and, on a guest, the host's AI lords) arrives in its
+    // owner's army snapshots like every other soldier of theirs. Seating one
+    // here as well made a second, local-only lord on every screen: it fought
+    // on its own, killed real soldiers that its owner never touched, and its
+    // death declared a living player beaten on this screen alone. Any such
+    // phantom an older autosave carried is removed for the same reason.
+    for (let i = army.soldiers.length - 1; i >= 0; i--) {
+      const s = army.soldiers[i];
+      if (s.type === 'lord' && !s.net && factionOf(s.side)?.net) army.soldiers.splice(i, 1);
+    }
     const mine = state.buildings.find(b => b.name === 'keep');
     if (mine) seat(PLAYER, mine.x + 1.5, mine.z + 3.4);
     for (const f of factions) {
-      if (f.defeated) continue;
+      if (f.defeated || f.net) continue;
       const k = f.buildings.find(b => b.name === 'keep');
       if (k) seat(f.id, k.x + 1.5, k.z + 3.4);
     }
