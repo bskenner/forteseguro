@@ -24,6 +24,7 @@ import { Lord, type Difficulty } from './game/lord';
 import { WorkerPool, type WorkerWorld } from './game/workers';
 import { EnemyWorkers } from './game/enemyworkers';
 import { Placement, type PlacementWorld } from './game/placement';
+import { decideRightClick, decideEscape, DRAG_SLOP, type ToolState } from './game/controls';
 import { Hud } from './ui/hud';
 import { showMenu } from './ui/menu';
 import { createLoadingBar } from './ui/loadingBar';
@@ -3796,6 +3797,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
   let turning = false;
   let mouseX = 0, mouseY = 0;
+  // Right button: a drag pans the camera; a click without a drag cancels the
+  // tool in hand (or issues an RTS order if troops are selected). Tracked
+  // separately from left-drag so a right pointerup never runs the pick/clear
+  // path that used to wipe the selection before the order could fire.
+  let rightHeld = false, rightMoved = false;
+  let rightActionAt = 0;
   /**
    * Replit integration: whether a mouse or pen is over the world right now.
    * mouseX/mouseY keep their last value when the pointer leaves the canvas
@@ -3825,6 +3832,94 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   let touchCommand = (): boolean => false;
   // Two fingers down means a pinch, not a pan; set by attachPinch below.
   const pinching = () => (canvas as unknown as { pinching?: () => boolean }).pinching?.() ?? false;
+
+  function toolState(): ToolState {
+    return {
+      placingRally,
+      placingPatrol,
+      placingBuilding: !!placement.selected,
+      demolishing: hud.demolishing,
+      troopsSelected: army.selected.length > 0,
+      hasSelection: army.selected.length > 0,
+    };
+  }
+
+  function rightClickBlocked(e: Event): boolean {
+    if (inFormControl()) return true;
+    const t = e.target;
+    if (!(t instanceof Element)) return false;
+    if (t.closest('input, textarea, select, [contenteditable]')) return true;
+    // The pause overlay has its own buttons; do not pan or cancel under it.
+    if (t.closest('#pause')) return true;
+    return false;
+  }
+
+  function applyRightClick(clientX: number, clientY: number, dragged: boolean): void {
+    const now = performance.now();
+    if (now - rightActionAt < 50) return;
+    rightActionAt = now;
+    const action = decideRightClick({ ...toolState(), dragged });
+    if (action === 'cancel-rally') {
+      placingRally = false;
+      document.body.style.cursor = '';
+    } else if (action === 'cancel-patrol') {
+      placingPatrol = false;
+      state.notify(tr('notice.patrolCancelled'), 'info');
+    } else if (action === 'cancel-placement') {
+      placement.cancel();
+      refreshOverlay();
+    } else if (action === 'cancel-demolish') {
+      hud.setDemolish(false);
+    } else if (action === 'order') {
+      issueOrderAt(clientX, clientY);
+    } else if (action === 'deselect') {
+      army.clearSelection();
+    }
+  }
+
+  // The build menu and other HUD panels sit over the canvas with
+  // pointer-events: auto, so a right-click meant to drop the granary in hand
+  // often never reaches the canvas listener. Listen on the window in the
+  // capture phase, and suppress the browser context menu on the game surface.
+  window.addEventListener('pointerdown', e => {
+    if (e.button !== 2) return;
+    if (rightClickBlocked(e)) return;
+    e.preventDefault();
+    rightHeld = true;
+    rightMoved = false;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* already captured, or not ours */ }
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!rightHeld) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) rightMoved = true;
+    if (rightMoved) iso.panByPixels(-dx, dy);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }, true);
+  window.addEventListener('pointerup', e => {
+    if (e.button !== 2 || !rightHeld) return;
+    const moved = rightMoved;
+    rightHeld = false;
+    // Leave rightMoved set until the next pointerdown: contextmenu often
+    // follows pointerup, and resetting it here would make a camera pan look
+    // like a click and issue a stray move order.
+    try {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    } catch { /* released already */ }
+    if (!rightClickBlocked(e)) applyRightClick(e.clientX, e.clientY, moved);
+  }, true);
+  window.addEventListener('pointercancel', () => {
+    rightHeld = false;
+    rightMoved = false;
+  });
+  document.addEventListener('contextmenu', e => {
+    if (rightClickBlocked(e)) return;
+    e.preventDefault();
+    if (e.button === 2) applyRightClick(e.clientX, e.clientY, rightMoved);
+  }, true);
 
   canvas.addEventListener('pointerdown', e => {
     // Left button only. pointerdown/pointerup fire for the RIGHT button too,
@@ -4038,6 +4133,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   // lays a line back to it.
   canvas.addEventListener('pointercancel', () => {
     dragging = false; boxing = false; turning = false;
+    rightHeld = false; rightMoved = false;
     selBox.style.display = 'none';
     placement.dragFrom = null;
   });
@@ -4142,10 +4238,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   }
 
   canvas.addEventListener('contextmenu', e => {
+    // The document-level handler already preventDefaults and routes the click.
+    // Kept here so a contextmenu targeted at the canvas is still swallowed if
+    // that listener is ever removed.
     e.preventDefault();
-    // Right-click is a move order when troops are selected, and only falls back
-    // to cancelling a placement when they are not.
-    if (!issueOrderAt(e.clientX, e.clientY)) placement.cancel();
   });
 
   // --- touch: a thumb bar, pinch-zoom, and tap-to-order ---------------------
@@ -4232,13 +4328,14 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     if (k === '+' || k === '=') iso.zoomBy(1);
     if (k === '-') iso.zoomBy(-1);
     if (k === 'escape') {
-      // Esc means "back out of what I am doing". With a building in hand that
-      // is the building, with the wrecking tool armed it is the tool;
-      // otherwise it is the game itself.
-      if (placingRally) { placingRally = false; document.body.style.cursor = ''; }
-      else if (placingPatrol) { placingPatrol = false; state.notify(tr('notice.patrolCancelled'), 'info'); }
-      else if (placement.selected) { placement.cancel(); refreshOverlay(); }
-      else if (hud.demolishing) hud.setDemolish(false);
+      // Esc means "back out of what I am doing": the tool in hand, then a
+      // leftover troop selection, and only then the pause menu.
+      const action = decideEscape(toolState());
+      if (action === 'cancel-rally') { placingRally = false; document.body.style.cursor = ''; }
+      else if (action === 'cancel-patrol') { placingPatrol = false; state.notify(tr('notice.patrolCancelled'), 'info'); }
+      else if (action === 'cancel-placement') { placement.cancel(); refreshOverlay(); }
+      else if (action === 'cancel-demolish') hud.setDemolish(false);
+      else if (action === 'deselect') army.clearSelection();
       else openPause();
     }
     if (k === 'g') {
@@ -5030,10 +5127,15 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       } else {
         // A turnable building says so on its ghost -- ", ." is the whole
         // instruction, and the ghost is the one place a player is looking
-        // at the moment it applies.
-        hud.showGhost(mouseX, mouseY,
-          ok ? (placement.turnable ? tr('notice.toTurn', { building: def.label }) : def.label)
-             : placement.lastCheck.reason, ok);
+        // at the moment it applies. The cancel hint sits beside it so a
+        // player who has just opened the granary tool can see how to put it
+        // down again. On an illegal tile the refusal is the whole message:
+        // a hint would hide the reason the ghost is red.
+        const cancel = tr('hud.rightClickCancel');
+        const label = ok
+          ? (placement.turnable ? tr('notice.toTurn', { building: def.label }) : def.label)
+          : (placement.lastCheck.reason || tr('notice.nothingLaid'));
+        hud.showGhost(mouseX, mouseY, ok ? `${label} · ${cancel}` : label, ok);
       }
     } else {
       runPlan = { tiles: [], legal: [], count: 0 };

@@ -1,6 +1,7 @@
 import { WATER_REACH, BUILDINGS, STORE_SPRITES, TURNABLE, TURNS,
-         type TerrainNeed } from './defs';
+         RESOURCE_LABELS, type Resource, type TerrainNeed } from './defs';
 import type { GameState } from './state';
+import { t } from '../i18n';
 
 export interface PlacementWorld {
   /** Every tile of the footprint flat and at one level? */
@@ -23,10 +24,9 @@ export interface PlacementCheck {
   reason: string;
 }
 
-const TERRAIN_LABEL: Record<TerrainNeed, string> = {
-  any: '', green: 'green land', rock: 'rock', iron: 'an iron seam',
-  sand: 'open ground', marsh: 'a pitch marsh',
-};
+function terrainNeedLabel(need: TerrainNeed): string {
+  return t(`place.terrain.${need}`);
+}
 
 function terrainAllows(need: TerrainNeed, ground: string): boolean {
   // Nothing but a pitch rig stands in a bog. 'any' means any DRY ground --
@@ -179,11 +179,11 @@ export class Placement {
   check(name: string, x: number, z: number,
         also: { x: number; z: number }[] = []): PlacementCheck {
     const def = BUILDINGS[name];
-    if (!def) return { ok: false, reason: 'Unknown building' };
+    if (!def) return { ok: false, reason: t('place.unknown') };
     const [w, d] = def.footprint;
 
     if (!this.world.inBounds(x, z, w, d)) {
-      return { ok: false, reason: 'Outside the map' };
+      return { ok: false, reason: t('place.outsideMap') };
     }
 
     for (let dz = 0; dz < d; dz++) {
@@ -195,8 +195,8 @@ export class Placement {
         return {
           ok: false,
           reason: this.world.groundAt(x + dx, z + dz) === 'water'
-            ? 'You cannot build on water'
-            : 'Something is in the way',
+            ? t('place.onWater')
+            : t('place.inTheWay'),
         };
       }
     }
@@ -214,7 +214,12 @@ export class Placement {
       const touching = (t: { x: number; z: number }) =>
         Math.abs(t.x - x) + Math.abs(t.z - z) === 1;
       if (own.length && !own.some(touching) && !also.some(touching)) {
-        return { ok: false, reason: `Must touch the ${def.storeFor}` };
+        return {
+          ok: false,
+          reason: t('place.mustTouch', {
+            building: (BUILDINGS[def.storeFor]?.label ?? def.storeFor).toLowerCase(),
+          }),
+        };
       }
     }
 
@@ -237,8 +242,8 @@ export class Placement {
           return {
             ok: false,
             reason: ground === 'marsh' && def.terrain !== 'marsh'
-              ? 'The ground is too boggy to build on'
-              : `Must be built on ${TERRAIN_LABEL[def.terrain]}`,
+              ? t('place.tooBoggy')
+              : t('place.mustBeOn', { terrain: terrainNeedLabel(def.terrain) }),
           };
         }
       }
@@ -248,7 +253,7 @@ export class Placement {
     // onRoughGround: the tiles a wall most needs are the ones a man walks over
     // without noticing, and refusing them left a hole in every castle.
     if (!def.onRoughGround && !this.world.isFlat(x, z, w, d)) {
-      return { ok: false, reason: 'The ground is not level' };
+      return { ok: false, reason: t('place.notLevel') };
     }
 
     // Checked after the ground and level tests on purpose: "must be built on a
@@ -256,7 +261,7 @@ export class Placement {
     // player dragging a hut across open desert should be told the ordinary
     // reason first.
     if (def.needsWater && !this.nearWater(x, z, w, d)) {
-      return { ok: false, reason: 'Must be built on a shore' };
+      return { ok: false, reason: t('place.mustShore') };
     }
 
     // Within your own lands. Kept near the end, after the ground is otherwise
@@ -266,15 +271,18 @@ export class Placement {
     if (!this.world.territoryOk(name, x, z, w, d)) {
       return {
         ok: false,
-        reason: 'Outside your lands — extend them with walls, towers or a gatehouse',
+        reason: t('place.outsideLands'),
       };
     }
 
     if (!this.state.canAfford(def.cost)) {
       const missing = Object.entries(def.cost)
         .filter(([r, n]) => this.state.stock[r as never] < (n ?? 0))
-        .map(([r]) => r);
-      return { ok: false, reason: `Not enough ${missing.join(' and ')}` };
+        .map(([r]) => (RESOURCE_LABELS[r as Resource] ?? r).toLowerCase());
+      return {
+        ok: false,
+        reason: t('place.notEnough', { names: missing.join(` ${t('list.and')} `) }),
+      };
     }
 
     return { ok: true, reason: '' };
