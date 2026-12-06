@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AssetLoadError, fetchBytes, fetchJson } from './fetchRetry';
+import { t } from '../i18n';
 
 /**
  * Cache-buster for every asset URL.
@@ -92,7 +93,7 @@ async function loadSpriteBundle(
   if (meta.version !== 2 || meta.width !== width || meta.height !== height || meta.count !== total
       || !Array.isArray(meta.pages) || meta.pages.length !== contexts.length
       || !meta.pages.every(file => /^packed-[a-f0-9]{20}-\d+\.png$/.test(file))) {
-    throw new Error('sprite atlas does not match metadata; rebuild the game');
+    throw new Error(t('assets.atlasMismatch'));
   }
   for (let p = 0; p < meta.pages.length; p++) {
     let reported = -1;
@@ -104,11 +105,11 @@ async function loadSpriteBundle(
         const expected = size > 0 ? `/${Math.ceil(size / 1048576)}` : '';
         // Downloading is ~90% of this stage; decoding the page is the rest.
         const within = size > 0 ? Math.min(1, received / size) : 0;
-        progress?.(0, total, `downloading sprites ${mb}${expected} MB…`,
+        progress?.(0, total, t('assets.downloading', { mb: `${mb}${expected}` }),
           ((p + within) / meta.pages.length) * 0.9);
       },
     });
-    progress?.(0, total, 'preparing sprite atlas…', ((p + 1) / meta.pages.length) * 0.9);
+    progress?.(0, total, t('assets.preparing'), ((p + 1) / meta.pages.length) * 0.9);
     const png = new Blob([bytes], { type: 'image/png' });
     let image: ImageBitmap | HTMLImageElement;
     if (typeof createImageBitmap === 'function') image = await createImageBitmap(png);
@@ -118,7 +119,7 @@ async function loadSpriteBundle(
       finally { URL.revokeObjectURL(url); }
     }
     try {
-      if (image.width !== width || image.height !== height) throw new Error('incorrect sprite atlas dimensions');
+      if (image.width !== width || image.height !== height) throw new Error(t('assets.atlasSize'));
       contexts[p].drawImage(image, 0, 0);
     } finally {
       if ('close' in image) image.close();
@@ -139,10 +140,10 @@ function loadImageOnce(url: string): Promise<HTMLImageElement> {
     const timer = setTimeout(() => {
       img.onload = img.onerror = null;
       img.src = '';
-      reject(new Error('timed out'));
+      reject(new Error(t('assets.timedOut')));
     }, IMAGE_TIMEOUT_MS);
     img.onload = () => { clearTimeout(timer); resolve(img); };
-    img.onerror = () => { clearTimeout(timer); reject(new Error('network or decode error')); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error(t('assets.netError'))); };
     img.src = url;
   });
 }
@@ -161,7 +162,7 @@ export async function loadImage(url: string): Promise<HTMLImageElement> {
       return await loadImageOnce(requestUrl);
     } catch (e) {
       if (attempt >= IMAGE_RETRY_DELAYS.length) {
-        throw new AssetLoadError(url, `${(e as Error).message}; tried ${attempt + 1} times`);
+        throw new AssetLoadError(url, t('assets.tried', { why: (e as Error).message, n: attempt + 1 }));
       }
       await new Promise(resolve => setTimeout(resolve, IMAGE_RETRY_DELAYS[attempt]));
     }

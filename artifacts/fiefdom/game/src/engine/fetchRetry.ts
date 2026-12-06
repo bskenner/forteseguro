@@ -18,10 +18,12 @@
  * ship) use `fetchOptionalBytes`, which returns null for it.
  */
 
+import { t } from '../i18n';
+
 export class AssetLoadError extends Error {
   readonly url: string;
   constructor(url: string, why: string) {
-    super(`could not download ${url} (${why})`);
+    super(t('assets.couldNotDownload', { url, why }));
     this.name = 'AssetLoadError';
     this.url = url;
   }
@@ -85,7 +87,7 @@ async function attempt(url: string, opts: FetchOptions, allow404: boolean): Prom
     for (const c of chunks) { out.set(c, at); at += c.byteLength; }
     return out.buffer;
   } catch (e) {
-    if (timedOut) throw new Error(`no data for ${Math.round(idle / 1000)} s`);
+    if (timedOut) throw new Error(t('assets.noData', { s: Math.round(idle / 1000) }));
     throw e;
   } finally {
     clearTimeout(timer);
@@ -102,7 +104,7 @@ async function withRetries(url: string, opts: FetchOptions, allow404: boolean): 
       const why = e instanceof Error ? e.message : String(e);
       if (e instanceof NotRetryable) throw new AssetLoadError(url, why);
       if (n >= delays.length) {
-        throw new AssetLoadError(url, `${why}; tried ${n + 1} times`);
+        throw new AssetLoadError(url, t('assets.tried', { why, n: n + 1 }));
       }
       console.warn(`[assets] ${url}: ${why}; retrying (${n + 1}/${delays.length})`);
       await new Promise(r => setTimeout(r, delays[n]));
@@ -127,6 +129,6 @@ export async function fetchJson<T>(url: string, opts: FetchOptions = {}): Promis
   try {
     return JSON.parse(new TextDecoder().decode(buf)) as T;
   } catch {
-    throw new AssetLoadError(url, 'the file is not valid JSON');
+    throw new AssetLoadError(url, t('assets.badJson'));
   }
 }

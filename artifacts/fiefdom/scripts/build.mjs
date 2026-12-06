@@ -67,7 +67,18 @@ console.log(`[assets] version ${process.env.FIEFDOM_ASSET_VERSION}`);
 run('pnpm', ['exec', 'tsc', '-p', 'tsconfig.json', '--noEmit']);
 await build({ configFile: `${dir}vite.config.ts` });
 await cp(`${dir}game/LICENSE`, `${dir}dist/public/LICENSE`);
-await cp(`${dir}docs/compatibilidade.html`, `${dir}dist/public/compatibilidade.html`);
+{
+  // The compatibility page states the running version, stamped in here.
+  const pkg = JSON.parse(await readFile(`${dir}game/package.json`, 'utf8'));
+  let build = process.env.FIEFDOM_BUILD_ID?.trim() || '';
+  if (!build) {
+    const r = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: workspace, encoding: 'utf8' });
+    build = r.status === 0 ? r.stdout.trim() : 'dev';
+  }
+  const page = (await readFile(`${dir}docs/compatibilidade.html`, 'utf8'))
+    .replaceAll('{{VERSION}}', pkg.version).replaceAll('{{BUILD}}', build || 'dev');
+  await writeFile(`${dir}dist/public/compatibilidade.html`, page);
+}
 // Network users can retrieve the exact modified source (AGPL section 13).
 // Original art sources/tools and provenance are included; binary asset cache
 // is reproducible from the pinned revision above.

@@ -81,7 +81,7 @@ export function bugReportLink(ctx: () => ReportContext): HTMLElement {
   const a = document.createElement('a');
   a.className = 'verline';
   a.textContent = t('bugreport.link');
-  a.title = 'Opens a GitHub issue with the version and build already filled in';
+  a.title = t('bugreport.linkTitle');
   a.target = '_blank';
   a.rel = 'noopener';
   // Built at click time, so the map and play time are the current ones.

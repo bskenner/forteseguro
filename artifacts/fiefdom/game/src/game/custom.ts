@@ -3,6 +3,7 @@ import { GROUND_TYPES, type GroundType, isBuildable, type HeightField } from './
 import type { GeneratedMap } from './worldgen';
 import type { MapDef } from './maps';
 import { store } from './backend';
+import { t, tn } from '../i18n';
 
 /**
  * Hand-drawn maps.
@@ -129,7 +130,7 @@ export function encodeMap(
 export function defOf(m: CustomMap): MapDef {
   return {
     id: m.id, name: m.name,
-    blurb: 'A map of your own making.',
+    blurb: t('map.custom.blurb'),
     seed: 0, green: 0, rock: 0, marsh: 0, trees: m.trees,
     lords: m.lords, difficulty: 'Fair',
     custom: m,
@@ -229,7 +230,7 @@ export function saveMap(m: CustomMap): string | null {
     store.setItem(KEY, JSON.stringify(all));
     return null;
   } catch (e) {
-    return e instanceof Error ? e.message : 'could not save the map';
+    return e instanceof Error ? e.message : t('custom.saveFailed');
   }
 }
 
@@ -342,10 +343,10 @@ export function auditMap(
   }
 
   const warnings: string[] = [];
-  if (green < 40) warnings.push('Almost no farmland — nothing can grow food here.');
-  if (rock < 12) warnings.push('Almost no flat rock — no quarry can be built.');
-  if (iron < 3) warnings.push('No iron ore — no iron mine can be built.');
-  if (buildable < 400) warnings.push('Very little level ground to build on.');
+  if (green < 40) warnings.push(t('audit.noFarmland'));
+  if (rock < 12) warnings.push(t('audit.noRock'));
+  if (iron < 3) warnings.push(t('audit.noIron'));
+  if (buildable < 400) warnings.push(t('audit.noLevel'));
   return { ok: warnings.length === 0, warnings };
 }
 
@@ -537,11 +538,13 @@ export function auditKeeps(
   const warnings: string[] = [];
   spots.forEach((p, i) => {
     if (!p) return;
-    const whose = i === 0 ? 'Your keep' : `The ${KEEP_COLOURS[i].name}\u2019s keep`;
+    const whose = i === 0 ? t('audit.yourKeep') : t('audit.theirKeep', { name: KEEP_COLOURS[i].name });
     const room = roomAround(terrain, groundType, p);
-    if (room.green < 3) warnings.push(`${whose} has room for ${room.green === 0 ? 'no farm' : `only ${room.green} farm${room.green > 1 ? 's' : ''}`}.`);
-    if (room.rock < 1) warnings.push(`${whose} has no flat rock to quarry.`);
-    if (room.iron < 1) warnings.push(`${whose} has no iron ore to mine.`);
+    if (room.green < 3) warnings.push(room.green === 0
+      ? t('audit.roomNone', { whose })
+      : tn('audit.roomFarms', room.green, { whose }));
+    if (room.rock < 1) warnings.push(t('audit.keepNoRock', { whose }));
+    if (room.iron < 1) warnings.push(t('audit.keepNoIron', { whose }));
   });
   return warnings;
 }

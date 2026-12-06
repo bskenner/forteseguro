@@ -44,7 +44,7 @@ import {
   type SaveGame,
 } from './game/save';
 import { hydrate, store } from './game/backend';
-import { initLocale, t as tr, tn } from './i18n';
+import { initLocale, getLocale, t as tr, tn, LOCALE_EVENT } from './i18n';
 import { BANNERS } from './game/banners';
 import { lordName } from './game/names';
 import { Profiler, ProfileOverlay } from './engine/profile';
@@ -241,12 +241,12 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
   const [tiles, atlas, models, units, ground] = await Promise.all([
     finished('tiles', loadTileArray(`${import.meta.env.BASE_URL}assets/tiles`)),
     finished('sprites', buildCombinedAtlas(`${import.meta.env.BASE_URL}assets/sprites`, (done, total, detail, fraction) => {
-      spriteProgress = detail ?? `loading sprites ${done}/${total}…`;
+      spriteProgress = detail ?? tr('load.sprites', { done, total });
       bar.stage('sprites', fraction ?? (total ? done / total : 0));
       showLoadingProgress();
     })),
     use3d ? finished('models', ModelLibrary.load(`${import.meta.env.BASE_URL}assets/models`, renderer.capabilities.getMaxAnisotropy(), (done, total) => {
-      modelProgress = `loading models ${done}/${total}…`;
+      modelProgress = tr('load.models', { done, total });
       bar.stage('models', total ? done / total : 0);
       showLoadingProgress();
     })) : Promise.resolve(null),
@@ -1113,7 +1113,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     const parts = (Object.entries(BUILDINGS[name].cost) as [Resource, number][])
       .filter(([, need]) => need > 0)
       .map(([r, need]) => `${need * n} ${RESOURCE_LABELS[r].toLowerCase()}`);
-    return parts.join(' and ') || 'free';
+    return parts.join(` ${tr('list.and')} `) || tr('hud.costFree');
   }
 
   /** What a release would build: the stroke's tiles and which of them go up. */
@@ -3183,7 +3183,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         endGame(false, tr('gameover.reasonLordDead'));
       } else {
         const f = factionOf(s.side);
-        if (f) defeatFaction(f, `${f.name} is dead.`);
+        if (f) defeatFaction(f, tr('faction.isDead', { name: f.name }));
       }
     }
   }
@@ -3294,28 +3294,30 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     titleIdx = Math.max(titleIdx, titleFor(greatness(PLAYER)));
     let standing: string;
     if (win || !foes.length) {
-      standing = 'Greatest lord in the land';
+      standing = tr('gameover.greatest');
     } else {
       const scores = [greatness(PLAYER), ...factions.map(f => greatness(f.id))]
         .sort((a, b) => b - a);
       const rank = scores.indexOf(greatness(PLAYER)) + 1;
-      const nth = ['', '1st', '2nd', '3rd', '4th'][rank] ?? `${rank}th`;
-      standing = `${nth} of ${scores.length} lords`;
+      const nth = getLocale() === 'pt-BR'
+        ? `${rank}\u00BA`
+        : (['', '1st', '2nd', '3rd', '4th'][rank] ?? `${rank}th`);
+      standing = tr('gameover.standingOf', { nth, n: scores.length });
     }
     showGameOver({
       win,
       reason,
       stats: [
-        { label: 'Time', value: playTime(state.elapsed) },
+        { label: tr('gameover.statTime'), value: playTime(state.elapsed) },
         { label: tr('gameover.statTitle'), value: tr(`title.${TITLES[titleIdx][1]}`) },
-        { label: 'Standing', value: standing },
-        { label: 'Largest settlement', value: `${peakPop} people` },
-        { label: 'Gold amassed', value: Math.floor(peakGold) },
-        { label: 'Popularity', value: `${Math.round(state.popularity)}%` },
-        { label: 'Buildings standing', value: state.buildings.length },
-        { label: 'Rival lords defeated', value: `${defeated} of ${foes.length}` },
-        { label: 'Enemy troops destroyed', value: enemyKilled },
-        { label: 'Men lost', value: troopsLost },
+        { label: tr('gameover.statStanding'), value: standing },
+        { label: tr('gameover.statLargest'), value: tr('gameover.people', { n: peakPop }) },
+        { label: tr('gameover.statGold'), value: Math.floor(peakGold) },
+        { label: tr('gameover.statPopularity'), value: `${Math.round(state.popularity)}%` },
+        { label: tr('gameover.statBuildings'), value: state.buildings.length },
+        { label: tr('gameover.statDefeated'), value: tr('gameover.ofN', { a: defeated, b: foes.length }) },
+        { label: tr('gameover.statKilled'), value: enemyKilled },
+        { label: tr('gameover.statLost'), value: troopsLost },
       ],
       onStay: () => {},
     });
@@ -4852,7 +4854,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       if (!rf) continue;
       if (rf.buildingsDirty) { rf.buildingsDirty = false; reconcileCastle(f, rf.buildings); }
       if (rf.soldiersDirty) { rf.soldiersDirty = false; reconcileArmy(f, rf.soldiers); }
-      if (rf.defeated && !f.defeated) defeatFaction(f, `${f.name} is beaten.`);
+      if (rf.defeated && !f.defeated) defeatFaction(f, tr('faction.isBeaten', { name: f.name }));
     }
   }
 
@@ -5181,13 +5183,14 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     rallyFlag.style.display = 'block';
   }
 
+  window.addEventListener(LOCALE_EVENT, () => updateStanceButton());
+
   /** Show the stance toggle while troops are selected, labelled to their state. */
   function updateStanceButton(): void {
     const n = army.selected.length;
     if (!n) { stanceBtn.style.display = 'none'; return; }
     const holding = army.allHolding;
-    stanceBtn.textContent = holding ? '\u{1F6E1} Holding — tap to attack'
-                                    : '⚔ Attacking — tap to hold';
+    stanceBtn.textContent = holding ? tr('stance.holding') : tr('stance.attacking');
     // Sit clear of the thumb bar on a phone, low on the screen on desktop.
     stanceBtn.style.bottom =
       document.documentElement.classList.contains('touch') ? '76px' : '18px';

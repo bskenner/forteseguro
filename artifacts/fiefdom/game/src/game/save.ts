@@ -1,6 +1,7 @@
 import type { MapDef } from './maps';
 import type { SavedFortune } from './fortune';
 import { store } from './backend';
+import { t, getLocale } from '../i18n';
 
 /**
  * Saved games.
@@ -190,11 +191,11 @@ export function upgrade(raw: unknown): { save: SaveGame } | { error: string } {
   let s = raw as { version?: unknown };
   if (typeof s.version !== 'number') return { error: 'unreadable' };
   if (s.version > SAVE_VERSION) {
-    return { error: `from a newer build (v${s.version}) — update the game` };
+    return { error: t('save.newer', { v: s.version }) };
   }
   while (s.version !== SAVE_VERSION) {
     const step = UPGRADES[s.version as number];
-    if (!step) return { error: `from an older build (v${s.version})` };
+    if (!step) return { error: t('save.older', { v: s.version as number }) };
     s = step(s);
   }
   return { save: s as SaveGame };
@@ -207,7 +208,7 @@ export function writeSlot(slot: SlotId, save: SaveGame): string | null {
   } catch (e) {
     // Quota is the realistic failure, and silently losing a save is the worst
     // possible outcome, so this reports rather than swallows.
-    return e instanceof Error ? e.message : 'could not write the save';
+    return e instanceof Error ? e.message : t('save.writeFailed');
   }
 }
 
@@ -313,6 +314,7 @@ export function playTime(seconds: number): string {
 
 export function savedWhen(ms: number): string {
   const d = new Date(ms);
-  return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], {
+  const loc = getLocale();
+  return `${d.toLocaleDateString(loc)} ${d.toLocaleTimeString(loc, {
     hour: '2-digit', minute: '2-digit' })}`;
 }

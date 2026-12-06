@@ -17,6 +17,8 @@
  * our own input model.
  */
 
+import { t, LOCALE_EVENT } from '../i18n';
+
 /** Force on with `?touch=1`, off with `?touch=0`, else detect a coarse pointer. */
 export function isTouchUi(): boolean {
   if (typeof window === 'undefined') return false;
@@ -124,7 +126,9 @@ export function makeTouchPad(hooks: PadHooks, phone = false): {
   const btn = (label: string, on: () => void, cls = '') => {
     const b = document.createElement('button');
     b.className = cls;
-    b.textContent = label;
+    // A label that starts with "touch." is a dictionary key and follows the language.
+    if (label.startsWith('touch.')) { b.dataset.k = label; b.textContent = t(label); }
+    else b.textContent = label;
     // pointerup, not click: click is delayed ~300ms on some mobile browsers,
     // and a build game wants the tap to register the instant the thumb lifts.
     b.addEventListener('pointerup', e => { e.preventDefault(); e.stopPropagation(); on(); });
@@ -140,27 +144,32 @@ export function makeTouchPad(hooks: PadHooks, phone = false): {
   if (phone) {
     btn('↺', () => hooks.rotate(-1));
     btn('↻', () => hooks.rotate(1));
-    mapBtn = btn('Map', () => hooks.openMap?.());
-    infoBtn = btn('Info', () => hooks.openInfo?.());
-    cmd = btn('Move', () => setMode(mode === 'command' ? 'select' : 'command'), 'grow');
-    buildBtn = btn('Build', () => hooks.toggleBuild());
+    mapBtn = btn('touch.map', () => hooks.openMap?.());
+    infoBtn = btn('touch.info', () => hooks.openInfo?.());
+    cmd = btn('touch.move', () => setMode(mode === 'command' ? 'select' : 'command'), 'grow');
+    buildBtn = btn('touch.build', () => hooks.toggleBuild());
     btn('☰', () => hooks.pause());
   } else {
     btn('↺', () => hooks.rotate(-1));       // rotate left
     btn('↻', () => hooks.rotate(1));         // rotate right
     btn('−', () => hooks.zoom(-1));          // zoom out
     btn('+', () => hooks.zoom(1));                // zoom in
-    cmd = btn('Move', () => setMode(mode === 'command' ? 'select' : 'command'), 'grow');
-    buildBtn = btn('Build', () => hooks.toggleBuild());
+    cmd = btn('touch.move', () => setMode(mode === 'command' ? 'select' : 'command'), 'grow');
+    buildBtn = btn('touch.build', () => hooks.toggleBuild());
     btn('☰', () => hooks.pause());           // menu
   }
 
   function setMode(m: PadMode) {
     mode = m;
     cmd.classList.toggle('on', m === 'command');
-    cmd.textContent = m === 'command' ? 'Ordering' : 'Move';
+    cmd.dataset.k = m === 'command' ? 'touch.ordering' : 'touch.move';
+    cmd.textContent = t(cmd.dataset.k);
     hooks.onMode(m);
   }
+
+  window.addEventListener(LOCALE_EVENT, () => {
+    for (const b of Array.from(pad.querySelectorAll<HTMLElement>('button[data-k]'))) b.textContent = t(b.dataset.k!);
+  });
 
   function syncDrawer(name: 'build' | 'info' | 'map' | null) {
     mapBtn?.classList.toggle('on', name === 'map');

@@ -13,7 +13,7 @@ import { NOTICE_LIFE_MS } from '../game/state';
 import { readGraphicsMode, GRAPHICS_MODES, GRAPHICS_EVENT } from '../engine/quality';
 import type { Placement } from '../game/placement';
 import type { Audio } from '../engine/audio';
-import { t as tr, LOCALE_EVENT } from '../i18n';
+import { t as tr, tn, LOCALE_EVENT } from '../i18n';
 
 /**
  * A good's name for a COUNT of it: "1 bow", "2 bows".
@@ -662,7 +662,7 @@ export class Hud {
 
   onSelect: (name: string | null) => void = () => {};
   /** Try to recruit. Returns 'ok', or the reason it could not. */
-  onRecruit: (type: string) => string = () => 'No barracks';
+  onRecruit: (type: string) => string = () => tr('notice.noBarracks');
   /** Arm the rally-flag tool: the next map click sets where new troops gather. */
   onSetRally: () => void = () => {};
   /** Live soldier counts by type, for the barracks view. */
@@ -997,8 +997,8 @@ export class Hud {
     }
 
     const ago = (sec: number) => { const m = Math.floor(sec / 60); return m ? `${m}m` : `${Math.round(sec)}s`; };
-    const xl = `<text x="${PL}" y="${H - 9}" class="cxl">${ago(tspan)} ago</text>`
-      + `<text x="${PL + iw}" y="${H - 9}" class="cxl" text-anchor="end">now</text>`;
+    const xl = `<text x="${PL}" y="${H - 9}" class="cxl">${tr('hud.chartAgo', { t: ago(tspan) })}</text>`
+      + `<text x="${PL + iw}" y="${H - 9}" class="cxl" text-anchor="end">${tr('hud.chartNow')}</text>`;
 
     return `<svg class="csvg" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none">`
       + grid + body + xl + `</svg>`;
@@ -1024,16 +1024,13 @@ export class Hud {
 
       for (const name of group.items) {
         const def = BUILDINGS[name];
-        const cost = Object.entries(def.cost)
-          .map(([r, n]) => `${n} ${r}`).join(', ') || 'free';
         const b = document.createElement('button');
         b.dataset.name = name;
-        b.title = `${def.label} — ${cost}\n${def.description}`;
+        b.title = this.buildTitle(name);
         // Say which ones turn, on the button and in its tooltip. The key was
         // there for a month and read as broken, because the first building
         // most people tried it on was one of the fifty that do not turn.
         if (TURNABLE.has(name)) {
-          b.title += '\nTurns: press , or . with it in hand';
           b.insertAdjacentHTML('beforeend', '<span class="t" aria-hidden="true">\u21bb</span>');
         }
         const tally = document.createElement('span');
@@ -1043,7 +1040,7 @@ export class Hud {
         icon.dataset.name = name;
         b.appendChild(icon);
         b.insertAdjacentHTML('beforeend',
-          `<span>${def.label}</span><span class="c">${cost}</span>`);
+          `<span>${def.label}</span><span class="c">${this.costText(name)}</span>`);
         b.onclick = () => {
           if (this.demolishing) this.setDemolish(false);
           this.placement.select(name);
@@ -1975,8 +1972,8 @@ export class Hud {
         // stockpile already shows a big number.
         const label = def.label.toLowerCase();
         const what = storeSquare(def)
-          ? `${n} ${label} square${n === 1 ? '' : 's'} laid (each square counts)`
-          : `You have ${n} ${label}${n === 1 ? '' : 's'}`;
+          ? tn('hud.badgeSquares', n, { label })
+          : tn('hud.badgeHave', n, { label });
         if (n && tally.title !== what) tally.title = what;
       }
     }
@@ -2032,7 +2029,7 @@ export class Hud {
       const coverCls = cover >= 90 ? 'g' : cover >= 40 ? 'n' : 'w';
       const aleBlock = s.innCapacity === 0
         ? `<div class="fr"><span>${tr('hud.ale')}</span><b class="dim">${tr('hud.noInn')}</b></div>`
-        : `<div class="fr"><span>Drinking</span><b class="${coverCls}">${cover}%</b></div>` +
+        : `<div class="fr"><span>${tr('hud.drinking')}</span><b class="${coverCls}">${cover}%</b></div>` +
           `<div class="fr"><span>${tr('hud.madeDrunk')}</span>` +
           `<b>${fmt(aleMade)} / ${fmt(aleNeed)}</b></div>` +
           `<div class="fr"><span>${tr('hud.atInns')}</span>` +
@@ -2156,7 +2153,25 @@ export class Hud {
   }
 
   /** Relabel chrome that was built once, after the player changes language. */
+  /** A build button's tooltip: name, cost in the current language, description. */
+  private costText(name: string): string {
+    return Object.entries(BUILDINGS[name].cost)
+      .map(([r, n]) => `${n} ${RESOURCE_LABELS[r as keyof typeof RESOURCE_LABELS].toLowerCase()}`)
+      .join(', ') || tr('hud.costFree');
+  }
+
+  private buildTitle(name: string): string {
+    const def = BUILDINGS[name];
+    const cost = this.costText(name);
+    let title = `${def.label} \u2014 ${cost}\n${def.description}`;
+    if (TURNABLE.has(name)) title += `\n${tr('hud.turnsHint')}`;
+    return title;
+  }
+
   refreshLocale(): void {
+    for (const b of Array.from(this.buildPanel.querySelectorAll<HTMLButtonElement>('button[data-name]'))) {
+      if (b.dataset.name && BUILDINGS[b.dataset.name]) b.title = this.buildTitle(b.dataset.name);
+    }
     const paused = this.pausedBanner.querySelector('span');
     if (paused) paused.textContent = tr('hud.paused');
     for (const b of Array.from(this.controls.querySelectorAll<HTMLButtonElement>('[data-speed]'))) {
@@ -2183,6 +2198,8 @@ export class Hud {
       const def = BUILDINGS[icon.dataset.name ?? ''];
       const span = icon.parentElement?.querySelector('span');
       if (def && span) span.textContent = def.label;
+      const c = icon.parentElement?.querySelector('span.c');
+      if (def && c) c.textContent = this.costText(icon.dataset.name ?? '');
     }
     if (this.demolishBtn) {
       this.demolishBtn.innerHTML = `<i>X</i>${tr('hud.demolish')}`;

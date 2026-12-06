@@ -461,7 +461,7 @@ async function run(
       const others = spots.filter((o, j) => o && j !== i) as { x: number; z: number }[];
       const { laid, failed } = ensureRoom(terrain, ground, p, others);
       const whose = i === 0 ? t('editor.yourKeep') : t('editor.theirKeep', { name: KEEP_COLOURS[i].name });
-      const piece = (s: string) => s === 'a meadow' ? t('editor.aMeadow') : s === 'a rock outcrop' ? t('editor.aOutcrop') : s;
+      const piece = (s: string) => s === 'a meadow' ? t('editor.aMeadow') : s === 'a rock outcrop' ? t('editor.aOutcrop') : s === 'an iron seam' ? t('place.terrain.iron') : s;
       if (laid.length) {
         changed = true;
         lines.push(t('editor.laidBeside', { what: laid.map(piece).join(` ${t('list.and')} `), whose }));
@@ -594,7 +594,7 @@ async function run(
     for (let a = 0; a < all.length; a++) {
       for (let b = a + 1; b < all.length; b++) {
         const d = Math.round(Math.hypot(all[a].x - all[b].x, all[a].z - all[b].z));
-        if (d < 45) near.push(`Two keeps are only ${d} tiles apart.`);
+        if (d < 45) near.push(t('editor.keepsNear', { d }));
       }
     }
     warnBox.innerHTML = t('editor.savedAs', { name: m.name })

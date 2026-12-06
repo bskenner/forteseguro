@@ -59,6 +59,46 @@ const FORBIDDEN = [
   'Select troops first',
   'Click a lord, then click',
   'Buy one now for',
+  // Second sweep: stance bar, end screen, HUD, touch bar, editor audits, seasons, save errors, loader.
+  'Holding — tap to attack',
+  'Attacking — tap to hold',
+  'Greatest lord in the land',
+  'Largest settlement',
+  'Gold amassed',
+  'Buildings standing',
+  'Rival lords defeated',
+  'Enemy troops destroyed',
+  'Men lost',
+  'is dead.`',
+  'is beaten.`',
+  'loading sprites',
+  'loading models',
+  'downloading sprites',
+  'preparing sprite atlas',
+  'Turns: press',
+  ' ago</text>',
+  '>now</text>',
+  'laid (each square counts)',
+  'You have ${n}',
+  'Two keeps are only',
+  'Almost no farmland',
+  'Almost no flat rock',
+  'No iron ore',
+  'Very little level ground',
+  'has no flat rock to quarry',
+  'A fine harvest',
+  'Locusts have stripped',
+  'The waters teem with fish',
+  'from a newer build',
+  'from an older build',
+  'could not write the save',
+  'Your browser is using cached assets',
+  'could not download ${url}',
+  'Opens a GitHub issue',
+  'A map of your own making',
+  "'Ordering'",
+  "'Build'",
+  "'Info'",
 ];
 
 // Bundled into tests/.build/, so resolve the game root from cwd (the runner
@@ -100,4 +140,34 @@ test('player-facing English literals are not left hardcoded in UI source', () =>
     }
   }
   assert.deepEqual(hits, [], `leftover English UI strings:\n${hits.join('\n')}`);
+});
+
+
+/** Every literal key passed to t()/tr()/tn() in the UI source must exist in both dictionaries. */
+test('every literal translation key used in source exists in both languages', () => {
+  const files = walk(ROOT).filter(f => f.endsWith('.ts') && !SKIP.has(relative(ROOT, f)));
+  const missing: string[] = [];
+  const re = /\b(t|tr|tn)\(\s*'([a-zA-Z][\w.]*)'/g;
+  for (const f of files) {
+    const body = stripComments(readFileSync(f, 'utf8'));
+    for (const m of body.matchAll(re)) {
+      if (m[2].endsWith('.')) continue;   // a prefix completed at run time
+      const keys = m[1] === 'tn' ? [`${m[2]}.one`, `${m[2]}.other`] : [m[2]];
+      for (const k of keys) {
+        if (!(k in en) || !(k in pt)) missing.push(`${relative(ROOT, f)}: ${k}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `keys missing from a dictionary:\n${missing.join('\n')}`);
+});
+
+test('seasons, lord colours and touch buttons have both translations', () => {
+  const need = [
+    'harvest', 'fruit', 'milk', 'game', 'shoal', 'seam', 'vein',
+    'blight', 'locusts', 'murrain', 'fled', 'lowwater',
+  ].flatMap(k => [`fortune.${k}.text`, `fortune.${k}.over`]);
+  for (const c of ['Red', 'Blue', 'Violet', 'Green', 'White', 'Black', 'Teal']) need.push(`lord.colour.${c}`);
+  for (const b of ['map', 'info', 'move', 'build', 'ordering']) need.push(`touch.${b}`);
+  const missing = need.filter(k => !(k in en) || !(k in pt));
+  assert.deepEqual(missing, []);
 });

@@ -1,52 +1,32 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fiefdom — compatibilidade e limites</title>
+<title>Forte Seguro — compatibilidade e limites</title>
 <style>body{margin:0;background:#141712;color:#e4dfcb;font:17px/1.65 system-ui}main{max-width:800px;margin:auto;padding:40px 24px}h1,h2{color:#d7bd79;line-height:1.25}a{color:#d7bd79}section{border-top:1px solid #454a36;padding:12px 0}small{color:#b3b9a3}.notice{padding:16px;border:1px solid #bc994c;background:#2c291c}code{font-size:.9em}</style></head>
-<body><main><a href="./">← Voltar ao jogo original</a><h1>Fiefdom original</h1>
-<p>Jogo de halvar20000 e colaboradores, importado do <a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">repositório original</a>.
-Versão 1.76.0. Não é uma simulação visual nem uma recriação de Stronghold.</p>
-<p class="notice"><strong>Prévia de desenvolvimento — não publicado.</strong><br>
-Gameplay no Mac e partida completa com dois jogadores ainda não foram verificados.
-O lobby original não oferece privacidade ou convite por link/código.</p>
-<section><h2>O que foi preservado</h2><p>Motor Three.js, regras, construção, mapas, editor,
-interface, contas e protocolo multiplayer originais. Ajustamos os caminhos para o Replit,
-o processo Node e os links de créditos. Não há um motor alternativo.</p>
+<body><main><a href="./">← Voltar ao jogo</a><h1>Forte Seguro</h1>
+<p>Construtor de castelos medieval no navegador, baseado no Fiefdom de halvar20000 e colaboradores
+(<a href="https://github.com/halvar20000/fiefdom" target="_blank" rel="noopener">repositório original</a>).
+Versão {{VERSION}} · build {{BUILD}}. Não é uma recriação de Stronghold.</p>
+<p class="notice"><strong>Jogo publicado.</strong><br>
+O jogo abre em português; em Configurações (no título ou no menu de pausa) dá para trocar para inglês.
+Recomendado: Google Chrome no computador, com mouse e teclado.</p>
+<section><h2>O que foi mantido e o que mudou</h2><p>Motor Three.js, regras, construção, mapas, editor, contas e protocolo multiplayer vêm do Fiefdom.
+Nesta versão foram adicionados: tradução para português do Brasil, botão direito para cancelar a seleção,
+início sincronizado em partidas multijogador, avisos de queda e volta do adversário, convite por link que abre
+direto na sala, tela de erro com tentativa de novo no carregamento e ajustes de desempenho para o Chrome.</p>
 <p><a href="LICENSE">Licença AGPL-3.0-only</a> · <a href="source.tar.gz" download>Baixar o código correspondente</a></p>
 <p>A arte original inclui atribuições 0 A.D./Wildfire Games:
 <a href="assets/sprites/0ad/LICENSE.txt">sprites</a> e
 <a href="assets/units/0ad/LICENSE.txt">unidades</a>.
 As fontes FBX Mixamo e screenshots de Stronghold não foram redistribuídos.
 Stronghold é marca da Firefly Studios; este projeto não tem afiliação com ela.</p></section>
-<section><h2>Verificações realizadas</h2><ul>
-<li>TypeScript original compilou com TypeScript 5.9.3 e Vite 7.3.6, mantendo Three.js 0.169.0.</li>
-<li>O processo Node iniciou, e o menu original foi visto na prévia desktop.</li>
-<li>Interface, API de sessão/saves, manifestos de arte, ajuda, licença e download do fonte responderam HTTP 200 pelo proxy do Replit.</li>
-<li>Duas conexões autenticadas passaram por upgrade WebSocket, criaram/entraram em uma partida de 2 jogadores,
-confirmaram prontidão/início e retransmitiram mensagens de simulação nos dois sentidos.</li></ul>
-<p><strong>Esse teste usa clientes de protocolo, não dois jogos renderizados.</strong> Não comprova
-convergência de estado, construção, combate, reconexão de gameplay, Safari/Chrome no Mac ou produção.</p></section>
-<section><h2>Para testar no Mac</h2><ol><li>Abra a prévia em um navegador desktop com WebGL2, teclado e mouse.</li>
-<li>Escolha um mapa no menu original e teste construção, câmera e salvamento.</li>
-<li>Para o multiplayer nativo, entre em contas diferentes em dois navegadores. Crie uma partida
-com limite de 2 jogadores; o outro entra pelo lobby. Isso não é uma sala privada.</li>
-<li>Confirme prontidão e posições de castelos antes de iniciar. Verifique se ambos enxergam
-a evolução da partida e teste uma desconexão/reconexão.</li></ol>
-<p>O acesso do segundo jogador à prévia também depende das permissões do projeto no Replit.
-Não foi liberado acesso público nem criada uma URL de produção.</p></section>
-<section><h2>Sincronização e confiança</h2><p>O servidor original retransmite mensagens por WebSocket.
-Cada navegador é responsável por seu próprio castelo; o anfitrião também simula a IA.
-Não há servidor autoritativo/antitrapaça. O suporte declarado pelo upstream é para 2–4 jogadores;
-isso não comprova o funcionamento de uma partida neste ambiente.</p></section>
-<section><h2>Contas, saves e hospedagem</h2><p>Sem login, os saves no servidor são compartilhados.
-Com login original, ficam separados por conta. Email não é verificado e não é enviado.
-Não reutilize senhas importantes nesta prévia.</p>
-<p>Contas, chaves de sessão e saves ainda usam arquivos locais; partidas vivem na memória.
-Uma publicação pode perder esses arquivos ao republicar. Por isso a execução em produção
-foi bloqueada até haver uma solução durável aprovada. Não foi ativado nenhum serviço pago.</p></section>
+<section><h2>Multijogador</h2><p>O servidor apenas retransmite mensagens por WebSocket: cada navegador simula o próprio castelo
+e não há servidor autoritativo nem proteção contra trapaça. Há salas privadas para 2 jogadores, entrada por
+link de convite. Os testes feitos foram de dois clientes simulando distância a partir de uma só máquina;
+um teste com duas pessoas em casas diferentes ainda é recomendável.</p></section>
+<section><h2>Contas e jogos salvos</h2><p>Contas e jogos salvos ficam no banco de dados do servidor.
+O e-mail não é verificado. Não reutilize senhas importantes. Sem login, os jogos salvos ficam apenas neste navegador.</p></section>
 <section><h2>Ambiente técnico</h2><p>Node.js 24, TypeScript, Vite e Three.js 0.169.0.
-Docker e Blender não são necessários para jogar. A arte pronta (~103 MiB em disco)
-é recuperada da revisão fixa do GitHub durante o build quando não existe cache.</p>
-<p>O relatório detalhado está em <code>artifacts/fiefdom/IMPORT.md</code>.
+A arte pronta é recuperada de uma revisão fixa do GitHub durante o build.
 Revisão original: <code>8bb66ceeb5a8ec1f77ec899130090061c25078b3</code>.</p></section>
-<small>As alterações locais permanecem sob AGPL-3.0-only. O download do fonte não inclui contas ou saves.</small>
+<small>As alterações permanecem sob AGPL-3.0-only. O download do fonte não inclui contas nem jogos salvos.</small>
 </main></body></html>

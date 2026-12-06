@@ -12,6 +12,8 @@
  * can be expected to deduce. So say it, on screen, in words.
  */
 
+import { t } from '../i18n';
+
 let shown = false;
 
 export function reportStaleAssets(missing: string[]): void {
@@ -29,12 +31,10 @@ export function reportStaleAssets(missing: string[]): void {
     'box-shadow:0 6px 24px rgba(0,0,0,.6)', 'cursor:pointer',
   ].join(';');
   el.innerHTML =
-    '<b style="color:#ffb08a">Your browser is using cached assets from an older build.</b><br>'
-    + 'Water will draw as sand, and a new building draws a stand-in sprite or '
-    + 'nothing at all. '
-    + 'Hard-refresh to fix it: <b>Ctrl-Shift-R</b> (<b>Cmd-Shift-R</b> on a Mac).<br>'
-    + `<span style="opacity:.7">Missing from the manifests: ${missing.join(', ')}</span>`
-    + '<br><span style="opacity:.55">(click to dismiss)</span>';
+    `<b style="color:#ffb08a">${t('stale.title')}</b><br>`
+    + `${t('stale.body')} ${t('stale.fix')}<br>`
+    + `<span style="opacity:.7">${t('stale.missing', { list: missing.join(', ') })}</span>`
+    + `<br><span style="opacity:.55">${t('stale.dismiss')}</span>`;
   el.onclick = () => el.remove();
   document.body.appendChild(el);
 }

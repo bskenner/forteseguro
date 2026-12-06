@@ -182,7 +182,7 @@ export function showPause(hooks: PauseHooks): void {
           ` — ${playTime(info.save.elapsed)}` +
           `<div class="when">${savedWhen(info.save.savedAt)}</div>`;
       } else {
-        who.textContent = `${info.slot}. ${info.error ?? t('pause.unreadable')}`;
+        who.textContent = `${info.slot}. ${info.error && info.error !== 'unreadable' ? info.error : t('pause.unreadable')}`;
       }
       row.appendChild(who);
 

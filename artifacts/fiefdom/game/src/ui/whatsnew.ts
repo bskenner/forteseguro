@@ -1,6 +1,7 @@
 import { RELEASES } from '../game/changelog';
 import { VERSION, BUILD, versionLine } from '../game/version';
-import { t } from '../i18n';
+import { t, getLocale } from '../i18n';
+import { RELEASES_PT } from '../game/changelog.pt';
 
 /**
  * Release notes, in the game.
@@ -56,15 +57,20 @@ export function showWhatsNew(): void {
   box.className = 'box';
   box.innerHTML =
     `<h2>${t('whatsnew.title')}</h2><div class="sub">${t('whatsnew.running', { version: versionLine() })}</div>`
-    + RELEASES.map(r =>
-        `<div class="rel"><div class="ver"><b>Version ${r.version}</b>`
+    + (getLocale() === 'pt-BR' ? `<div class="sub">${t('whatsnew.olderEnglish')}</div>` : '')
+    + RELEASES.map(r => {
+        const pt = getLocale() === 'pt-BR' ? RELEASES_PT[r.version] : undefined;
+        const headline = pt ? pt.headline : r.headline;
+        const sections = pt ? pt.sections : r.sections;
+        return `<div class="rel"><div class="ver"><b>${t('whatsnew.version', { v: r.version })}</b>`
         + `<span>${r.date}</span></div>`
-        + `<div class="head">${r.headline}</div>`
-        + r.sections.map(sec =>
+        + `<div class="head">${headline}</div>`
+        + sections.map(sec =>
             `<h3>${sec.title}</h3><ul>`
             + sec.items.map(i => `<li>${i}</li>`).join('')
             + '</ul>').join('')
-        + '</div>').join('');
+        + '</div>';
+      }).join('');
 
   const close = document.createElement('button');
   close.className = 'close';
