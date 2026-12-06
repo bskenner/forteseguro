@@ -120,6 +120,33 @@ const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+/**
+ * Snapshot the free-text fields under `root` (value, focus, caret) and return
+ * a function that puts them back on the freshly drawn elements with the same
+ * ids. Fields that are not there any more are simply skipped.
+ */
+export function keepFields(root: HTMLElement): () => void {
+  const ids = ['lb-say', 'lb-invite'];
+  const saved = ids.map(id => {
+    const el = root.querySelector<HTMLInputElement>(`#${id}`);
+    return el && {
+      id, value: el.value, focused: document.activeElement === el,
+      start: el.selectionStart, end: el.selectionEnd,
+    };
+  }).filter(<T,>(x: T | null): x is T => !!x);
+  return () => {
+    for (const s of saved) {
+      const el = root.querySelector<HTMLInputElement>(`#${s.id}`);
+      if (!el) continue;
+      if (s.value && !el.value) el.value = s.value;
+      if (s.focused) {
+        el.focus();
+        try { el.setSelectionRange(s.start, s.end); } catch { /* not a text field */ }
+      }
+    }
+  };
+}
+
 /** Every map a match can be played on: the shipped ones and this player's own. */
 function allMaps(): MapDef[] {
   const custom = listMaps().map(m => defOf(m));
@@ -476,7 +503,13 @@ export function lobbyScreen(account: Account): Promise<LobbyResult | null> {
 
     const redraw = () => {
       if (placing) return;
+      // Replit integration: both screens are rebuilt from scratch on every
+      // chat line and every change to the match list, which wiped whatever
+      // the player was typing (a chat line, a pasted invite) and took the
+      // focus away. Carry the text fields and the caret across the redraw.
+      const kept = keepFields(body);
       if (match) drawRoom(match); else drawList();
+      kept();
     };
 
     // --- server traffic -----------------------------------------------------

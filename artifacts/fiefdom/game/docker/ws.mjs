@@ -37,6 +37,13 @@ const OP_CLOSE = 0x8, OP_PING = 0x9, OP_PONG = 0xa;
 const MAX_MESSAGE = 4 * 1024 * 1024;
 /** A socket that has not answered a ping in this long is gone, whatever TCP thinks. */
 const HEARTBEAT_MS = 25_000;
+/**
+ * The most a client may fall behind on what we send it. A tab that has stopped
+ * reading (a stalled network, a suspended laptop) otherwise has every relayed
+ * snapshot queued for it in server memory until the heartbeat notices, which
+ * can be most of a minute. Snapshots are superseded by the next one anyway.
+ */
+export const MAX_BACKLOG = 8 * 1024 * 1024;
 
 /**
  * One connected browser.
@@ -50,6 +57,7 @@ export class WSConnection {
   #buf = Buffer.alloc(0);
   /** Payload of a fragmented message being assembled, and its opcode. */
   #fragments = [];
+  #fragBytes = 0;
   #fragOp = 0;
   #alive = true;
   #timer;
@@ -129,6 +137,13 @@ export class WSConnection {
       head.writeBigUInt64BE(BigInt(len), 2);
     }
     head[0] = 0x80 | opcode;   // FIN set: we never fragment outgoing messages
+    if (opcode !== OP_CLOSE && this.#socket.writableLength > MAX_BACKLOG) {
+      // Too far behind to catch up: drop the client, who reconnects and gets
+      // a fresh picture, rather than buffer without bound.
+      this.#socket.destroy();
+      this.#died();
+      return;
+    }
     try { this.#socket.write(Buffer.concat([head, payload])); }
     catch { this.#died(); }
   }
@@ -183,16 +198,20 @@ export class WSConnection {
       case OP_CLOSE: this.close(1000); return;
       case OP_CONT: {
         if (!this.#fragOp) { this.close(1002); return; }
+        // The ceiling is on the whole message, not each piece of it: a stream
+        // of small continuation frames must not grow without bound either.
+        this.#fragBytes += payload.length;
+        if (this.#fragBytes > MAX_MESSAGE) { this.close(1009); return; }
         this.#fragments.push(payload);
         if (!fin) return;
         const whole = Buffer.concat(this.#fragments);
-        this.#fragments = []; const op = this.#fragOp; this.#fragOp = 0;
+        this.#fragments = []; this.#fragBytes = 0; const op = this.#fragOp; this.#fragOp = 0;
         this.#deliver(op, whole);
         return;
       }
       case OP_TEXT:
       case OP_BIN: {
-        if (!fin) { this.#fragOp = opcode; this.#fragments = [payload]; return; }
+        if (!fin) { this.#fragOp = opcode; this.#fragments = [payload]; this.#fragBytes = payload.length; return; }
         this.#deliver(opcode, payload);
         return;
       }
