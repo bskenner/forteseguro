@@ -159,6 +159,19 @@ export class Net {
    * The one thing that must survive a reconnect is the seat, and the socket
    * re-announces that itself.
    */
+  /** Resolve once everything sent has left the browser, or after `ms`. */
+  flush(ms: number): Promise<void> {
+    return new Promise(resolve => {
+      const until = Date.now() + ms;
+      const check = () => {
+        if (!this.ws || this.ws.bufferedAmount === 0 || Date.now() >= until) resolve();
+        else setTimeout(check, 25);
+      };
+      // One turn of the event loop first, so a send just made is counted.
+      setTimeout(check, 0);
+    });
+  }
+
   send(msg: ClientMessage): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify(msg));

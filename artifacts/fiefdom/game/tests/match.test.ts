@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchRuntime } from '../src/net/match';
+import { MatchRuntime, noticeIsWarning } from '../src/net/match';
 import type { MatchView } from '../src/net/protocol';
 import type { Net } from '../src/net/socket';
 
@@ -49,7 +49,7 @@ test('server notices reach the game and the chat panel; go starts the clock', ()
   } as unknown as Net;
   const m = new MatchRuntime(view, 1, live);
   listener!({ t: 'note', msg: 'thomas lost the connection.' });
-  assert.deepEqual(m.notices, ['thomas lost the connection.']);
+  assert.deepEqual(m.notices, [{ text: 'thomas lost the connection.', warn: true }]);
   assert.equal(m.chat.at(-1)!.sys, true);
 
   let started = 0;
@@ -69,4 +69,36 @@ test('on a server without the synchronised start, the game begins at once', () =
   const m = new MatchRuntime(view, 1, old);
   assert.equal(m.announceLoaded(), false);
   assert.equal(m.started, true);
+});
+
+test('when the host is out, the AI lords it ran are beaten on the other clients', () => {
+  let listener: ((m: unknown) => void) | null = null;
+  const live = { serverProto: 2, on: (fn: (m: unknown) => void) => { listener = fn; return () => {}; },
+    onStatus: () => {}, send: () => {} } as unknown as Net;
+  const m = new MatchRuntime(view, 1, live);
+  listener!({ t: 'out', slot: 0, win: false, lords: [2, 3] });
+  assert.equal(m.remote.get(0)!.defeated, true);
+  assert.equal(m.remote.get(2)!.defeated, true);
+  assert.equal(m.remote.get(3)!.defeated, true);
+});
+
+test('a notice is a warning by its key, in any language', () => {
+  assert.equal(noticeIsWarning('net.lostPlaying', 'qa perdeu a conexão.'), true);
+  assert.equal(noticeIsWarning('net.left', 'qa saiu.'), true);
+  assert.equal(noticeIsWarning('net.back', 'qa voltou.'), false);
+  assert.equal(noticeIsWarning(undefined, 'qa left.'), true);
+});
+
+test('forfeit declares my factions dead, reports the loss, leaves and goes quiet', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const live = { serverProto: 2, on: () => () => {}, onStatus: () => {},
+    send: (x: Record<string, unknown>) => sent.push(x), flush: async () => {} } as unknown as Net;
+  const host = new MatchRuntime(view, 0, live);
+  await host.forfeit();
+  assert.deepEqual(sent.filter(x => x.k === 'dead').map(x => x.g), [0, 2, 3]);
+  assert.deepEqual(sent.filter(x => x.t === 'over'), [{ t: 'over', win: false }]);
+  assert.equal(sent.at(-1)!.t, 'leave');
+  sent.length = 0;
+  host.tick(10, () => ({ buildings: [], soldiers: [] }));
+  assert.equal(sent.length, 0);
 });

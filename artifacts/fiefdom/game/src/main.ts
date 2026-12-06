@@ -4864,8 +4864,8 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
 
     // Replit integration: the server's notices (a player lost the connection,
     // is back, left) as the game's own toasts as well as in the chat panel.
-    for (const text of mp!.notices.splice(0)) {
-      state.notify(text, /lost|left|did not/i.test(text) ? 'warn' : 'info');
+    for (const n of mp!.notices.splice(0)) {
+      state.notify(n.text, n.warn ? 'warn' : 'info');
     }
 
     for (const h of hits) {
@@ -6193,6 +6193,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
         renderer: rendererString(renderer.getContext()),
       }),
       match: !!mp,
+      onGiveUp: mp ? async () => { gameEnded = true; await mp.forfeit(); } : undefined,
       onResume: () => { paused = false; last = performance.now(); },
     });
   }

@@ -34,6 +34,13 @@ export const PROTOCOL = 2;
 export const START_WAIT_MS = 300_000;
 /** A player who drops while the others wait gets this long to come back. */
 export const START_DROP_GRACE_MS = 15_000;
+/**
+ * A player who drops out of a running match and does not come back within
+ * this long forfeits. Without it the seat was kept for ever: nobody simulated
+ * that castle any more, blows struck on it went to nobody, and the player left
+ * behind could never win.
+ */
+export const ABANDON_MS = 90_000;
 
 let nextMatchId = 1;
 
@@ -181,6 +188,12 @@ export class Lobby {
       this.#note(m, `${p.username} left.`, 'net.left', { name: p.username });
     }
     this.#pushMatch(m);
+    // Replit integration: walking out of a running match is a forfeit at once;
+    // a dropped connection becomes one if it is not back within ABANDON_MS.
+    if (m.state === 'playing' && !p.out) {
+      if (intentional) this.#forfeit(m, p, false);
+      else this.#abandonLater(m, p);
+    }
     if (m.players.includes(p) && !m.players.some(x => x.here)) {
       this.#sweepLater(m, p);
     }
@@ -195,6 +208,7 @@ export class Lobby {
   #deleteMatch(m) {
     this.#matches.delete(m.id);
     clearTimeout(m.goTimer);
+    for (const p of m.players) { clearTimeout(p.abandonTimer); p.abandonTimer = null; }
     for (const timer of this.#sweepTimers.get(m.id)?.values() ?? []) {
       clearTimeout(timer);
     }
@@ -259,6 +273,52 @@ export class Lobby {
     }, EMPTY_GRACE_MS);
     timers.set(p, timer);
     timer.unref?.();
+  }
+
+  // --- leaving a running match ----------------------------------------------
+
+  #abandonLater(m, p) {
+    clearTimeout(p.abandonTimer);
+    p.abandonTimer = setTimeout(() => {
+      p.abandonTimer = null;
+      if (this.#matches.get(m.id) !== m || p.here || p.out || m.state !== 'playing') return;
+      this.#forfeit(m, p, true);
+    }, ABANDON_MS);
+    p.abandonTimer.unref?.();
+  }
+
+  /**
+   * Take a player out of a running match on their behalf: they walked out,
+   * or never came back. Everyone else hears the same `out` a beaten player
+   * sends, so their copy of that castle falls and the last one standing wins.
+   */
+  #forfeit(m, p, abandoned) {
+    if (p.out) return;
+    if (abandoned) {
+      this.#note(m, `${p.username} did not come back and forfeits the match.`,
+        'net.forfeitAbandoned', { name: p.username });
+    }
+    this.#out(m, p, false);
+  }
+
+  /**
+   * Mark a player out and tell the others. The host also runs every AI lord;
+   * once the host is out nobody simulates them, and lords frozen on everyone
+   * else's screen could never be beaten. So they leave the field with the
+   * host (`lords`), and the clients take them down too.
+   */
+  #out(m, p, win) {
+    p.out = true;
+    clearTimeout(p.abandonTimer);
+    p.abandonTimer = null;
+    const lords = p.slot === 0 && !win
+      ? Array.from({ length: m.aiLords }, (_, k) => m.players.length + k) : [];
+    const text = JSON.stringify({ t: 'out', slot: p.slot, win, ...(lords.length ? { lords } : {}) });
+    for (const x of m.players) if (x.here && x !== p) x.conn.sendRaw(text);
+    if (m.players.filter(x => x.here && !x.out).length <= 1) {
+      m.state = 'over';
+      this.#pushLobby();
+    }
   }
 
   // --- routing --------------------------------------------------------------
@@ -358,7 +418,14 @@ export class Lobby {
     // connection -- is a reconnect, not a new chair.
     const seat = m.players.find(p => p.accountId === conn.data.account.id);
     if (seat) {
+      // Replit integration: a player who forfeited (or was timed out) does not
+      // get the castle back -- the others have already been told it fell.
+      if (seat.out && m.state !== 'lobby') {
+        return fail('You have already left that match.', 'err.matchLeft');
+      }
       this.#clearSweep(m, seat);
+      clearTimeout(seat.abandonTimer);
+      seat.abandonTimer = null;
       seat.conn = conn;
       seat.here = true;
       conn.data.matchId = m.id;
@@ -521,13 +588,7 @@ export class Lobby {
 
   #over(conn, msg) {
     const [m, p] = this.#mine(conn);
-    if (!m || !p) return;
-    p.out = true;
-    const text = JSON.stringify({ t: 'out', slot: p.slot, win: !!msg.win });
-    for (const x of m.players) if (x.here && x !== p) x.conn.sendRaw(text);
-    if (m.players.filter(x => x.here && !x.out).length <= 1) {
-      m.state = 'over';
-      this.#pushLobby();
-    }
+    if (!m || !p || p.out) return;
+    this.#out(m, p, !!msg.win);
   }
 }

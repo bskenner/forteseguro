@@ -64,6 +64,8 @@ export interface PauseHooks {
    * when the other lords are still building.
    */
   match?: boolean;
+  /** Give up the match properly before the page reloads (see MatchRuntime.forfeit). */
+  onGiveUp?: () => Promise<void>;
 }
 
 /**
@@ -126,7 +128,11 @@ export function showPause(hooks: PauseHooks): void {
   const quit = document.createElement('button');
   quit.className = 'danger';
   quit.textContent = hooks.match ? t('pause.giveUp') : t('pause.quit');
-  quit.onclick = () => {
+  quit.onclick = async () => {
+    quit.disabled = true;
+    if (hooks.match && hooks.onGiveUp) {
+      try { await hooks.onGiveUp(); } catch { /* leaving anyway */ }
+    }
     setBootIntent({ kind: 'menu' });
     location.reload();
   };

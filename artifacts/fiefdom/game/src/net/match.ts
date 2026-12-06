@@ -75,6 +75,21 @@ export interface IncomingHit {
   n: number;
 }
 
+/**
+ * Whether a server notice is bad news. Decided by its key, which is the same
+ * in every language; the text is only a fallback for an older server. (It used
+ * to be matched against English words, so in Portuguese "perdeu a conexão"
+ * and "saiu" showed as ordinary news.)
+ */
+const WARN_NOTES = new Set([
+  'net.lostPlaying', 'net.disconnectedWait', 'net.left', 'net.hostLeft',
+  'net.hostNoReconnect', 'net.forfeitAbandoned',
+]);
+export function noticeIsWarning(key: string | undefined, text: string): boolean {
+  if (key) return WARN_NOTES.has(key);
+  return /lost|left|did not/i.test(text);
+}
+
 export class MatchRuntime {
   readonly id: string;
   readonly map: MapDef;
@@ -105,7 +120,7 @@ export class MatchRuntime {
    * used to arrive and be dropped, so an opponent vanishing looked exactly
    * like an opponent doing nothing.
    */
-  readonly notices: string[] = [];
+  readonly notices: { text: string; warn: boolean }[] = [];
   /** Protocol 2: who the server says is still loading. */
   waitingFor: string[] = [];
   /** Protocol 2: the server's `go` has arrived (or is not coming: old server). */
@@ -317,6 +332,25 @@ export class MatchRuntime {
     this.net.send({ t: 'over', win });
   }
 
+  /**
+   * Replit integration: give up. Tell everyone this castle (and, for the
+   * host, the AI lords it runs) has fallen, report the loss, leave the match
+   * and forget the seat -- then wait for it all to go out on the wire, since
+   * the caller reloads the page next. "Give up" used to be just that reload:
+   * the opponent saw a dropped connection, never a forfeit, and the title
+   * screen still offered to resume the match.
+   */
+  async forfeit(): Promise<void> {
+    if (!this.silent) {
+      for (const g of this.mine) this.declareDead(g);
+      this.report(false);
+      this.stopBroadcasting();
+    }
+    this.net.send({ t: 'leave' });
+    clearMatchResume(this.id);
+    await this.net.flush(1500);
+  }
+
   private send(m: SimMessage): void {
     this.net.send({ t: 'sim', ...m } as never);
   }
@@ -335,7 +369,7 @@ export class MatchRuntime {
       const me = this.players.find(p => p.slot === this.you)?.username;
       const aboutMe = (params && me && String(params.name) === me)
         || (!!me && text.startsWith(`${me} `));
-      if (!me || !aboutMe) this.notices.push(text);
+      if (!me || !aboutMe) this.notices.push({ text, warn: noticeIsWarning(key, text) });
       return;
     }
     if (msg.t === 'wait') {
@@ -378,6 +412,14 @@ export class MatchRuntime {
       // `over`, by which time the server may have closed the match).
       const f = this.remote.get(slot);
       if (f && !msg.win) f.defeated = true;
+      // Replit integration: the host is out, and the AI lords it ran leave
+      // with it -- nobody is left to simulate them.
+      if (!msg.win && Array.isArray(msg.lords)) {
+        for (const g of msg.lords) {
+          const lord = this.remote.get(Number(g));
+          if (lord && Number(g) >= this.humanCount) lord.defeated = true;
+        }
+      }
       return;
     }
     if (msg.t !== 'sim') return;

@@ -107,7 +107,7 @@ export type ServerMessage =
   | { t: 'note'; msg: string; k?: string; p?: Record<string, string | number> }
   | { t: 'err'; msg: string; k?: string; p?: Record<string, string | number> }
   | { t: 'begin'; match: MatchView; you: number; rejoin?: boolean }
-  | { t: 'out'; slot: number; win: boolean }
+  | { t: 'out'; slot: number; win: boolean; lords?: number[] }
   /** Protocol 2: still loading, by name. Sent to those who have finished. */
   | { t: 'wait'; for: string[] }
   /**

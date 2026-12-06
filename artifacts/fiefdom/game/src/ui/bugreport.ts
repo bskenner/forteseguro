@@ -1,6 +1,6 @@
 import { VERSION, BUILD } from '../game/version';
 import { isServerBacked } from '../game/backend';
-import { t } from '../i18n';
+import { t, LOCALE_EVENT } from '../i18n';
 
 /**
  * A bug report that arrives already filled in.
@@ -90,5 +90,23 @@ export function bugReportLink(ctx: () => ReportContext): HTMLElement {
     a.href = bugReportUrl(ctx());
   };
   a.href = `${REPO}/issues/new?template=bug_report.yml`;
+  followLocale(a, () => {
+    a.textContent = t('bugreport.link');
+    a.title = t('bugreport.linkTitle');
+  });
   return a;
+}
+
+/**
+ * Re-label an element whenever the language changes, for as long as it is on
+ * the page. The pause menu switches language in place, and a label set once at
+ * creation stayed in the old language ("Relatar um erro" in an English menu).
+ * The listener removes itself once the element has left the document.
+ */
+export function followLocale(el: HTMLElement, relabel: () => void): void {
+  const on = () => {
+    if (!el.isConnected) { window.removeEventListener(LOCALE_EVENT, on); return; }
+    relabel();
+  };
+  window.addEventListener(LOCALE_EVENT, on);
 }

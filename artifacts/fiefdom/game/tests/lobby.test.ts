@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { Lobby } from '../docker/lobby.mjs';
+import { Lobby, ABANDON_MS } from '../docker/lobby.mjs';
 
 interface FakeConnection {
   data: Record<string, unknown>;
@@ -153,4 +153,81 @@ test('a dropped connection mid-match is reported as such, and the return too', (
   again.send({ t: 'join', id: match.match.id });
   assert.match((said(host, 'note').at(-1) as { msg: string }).msg, /guest is back/);
   assert.equal(said(again, 'begin').length, 1);
+});
+
+// --- leaving a running match ---------------------------------------------------
+
+function playing(aiLords = 0) {
+  const lobby = new Lobby();
+  const host = connection();
+  const guest = connection();
+  lobby.attach(host.conn, { id: 'host-id', username: 'host' });
+  lobby.attach(guest.conn, { id: 'guest-id', username: 'guest' });
+  host.send({ t: 'proto', v: 2 });
+  guest.send({ t: 'proto', v: 2 });
+  host.send({
+    t: 'create', name: 'leave test', map: { name: 'test map', seed: 1 },
+    mode: 'versus', aiLords, maxPlayers: 2, difficulty: 'normal', private: true,
+  });
+  const invite = host.conn.messages.find(m => m.t === 'invite') as { token: string };
+  guest.send({ t: 'joinInvite', invite: invite.token });
+  guest.send({ t: 'ready', on: true });
+  host.send({ t: 'start', seats: Array.from({ length: 2 + aiLords }, (_, i) => ({ x: i * 10, z: 10 })) });
+  host.send({ t: 'loaded' });
+  guest.send({ t: 'loaded' });
+  const id = (host.conn.messages.find(m => m.t === 'begin') as { match: { id: string } }).match.id;
+  host.conn.messages.length = 0;
+  guest.conn.messages.length = 0;
+  return { lobby, host, guest, id };
+}
+
+test('leaving a running match is a forfeit the others hear at once', () => {
+  const { host, guest } = playing();
+  guest.send({ t: 'leave' });
+  assert.deepEqual(said(host, 'out'), [{ t: 'out', slot: 1, win: false }]);
+});
+
+test('a player who drops and never comes back forfeits after the grace period', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { host, guest } = playing();
+    guest.conn.onClose?.();
+    mock.timers.tick(ABANDON_MS - 1000);
+    assert.equal(said(host, 'out').length, 0);
+    mock.timers.tick(2000);
+    assert.deepEqual(said(host, 'out'), [{ t: 'out', slot: 1, win: false }]);
+    assert.equal((said(host, 'note').at(-1) as { k: string }).k, 'net.forfeitAbandoned');
+  } finally { mock.timers.reset(); }
+});
+
+test('coming back within the grace period keeps the seat; a forfeited seat is not given back', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { lobby, host, guest, id } = playing();
+    guest.conn.onClose?.();
+    mock.timers.tick(ABANDON_MS / 2);
+    const back = connection();
+    lobby.attach(back.conn, { id: 'guest-id', username: 'guest' });
+    back.send({ t: 'join', id });
+    mock.timers.tick(ABANDON_MS * 2);
+    assert.equal(said(host, 'out').length, 0);
+    assert.equal(said(back, 'begin').length, 1);
+
+    back.send({ t: 'leave' });
+    const again = connection();
+    lobby.attach(again.conn, { id: 'guest-id', username: 'guest' });
+    again.send({ t: 'join', id });
+    assert.equal(said(again, 'begin').length, 0);
+    assert.equal((said(again, 'err')[0] as { k: string }).k, 'err.matchLeft');
+  } finally { mock.timers.reset(); }
+});
+
+test('when the host is out, the AI lords go with them', () => {
+  const { host, guest } = playing(2);
+  host.send({ t: 'over', win: false });
+  assert.deepEqual(said(guest, 'out'), [{ t: 'out', slot: 0, win: false, lords: [2, 3] }]);
+  // A guest's loss takes nobody else down.
+  const other = playing(2);
+  other.guest.send({ t: 'over', win: false });
+  assert.deepEqual(said(other.host, 'out'), [{ t: 'out', slot: 1, win: false }]);
 });

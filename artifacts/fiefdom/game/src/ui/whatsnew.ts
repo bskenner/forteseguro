@@ -2,6 +2,7 @@ import { RELEASES } from '../game/changelog';
 import { VERSION, BUILD, versionLine } from '../game/version';
 import { t, getLocale } from '../i18n';
 import { RELEASES_PT } from '../game/changelog.pt';
+import { followLocale } from './bugreport';
 
 /**
  * Release notes, in the game.
@@ -113,6 +114,7 @@ export function versionButton(): HTMLElement {
   el.innerHTML = `v${VERSION} <span class="b">${BUILD}</span>`
     + (isUnread() ? '<i class="dot"></i>' : '');
   el.onclick = e => { e.stopPropagation(); showWhatsNew(); };
+  followLocale(el, () => { el.title = t('whatsnew.changed'); });
   return el;
 }
 
