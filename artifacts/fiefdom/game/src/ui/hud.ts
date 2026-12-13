@@ -2,7 +2,7 @@ import { fullscreenAvailable, isFullscreen, toggleFullscreen, onFullscreenChange
   from './fullscreen';
 import { isTouchUi } from './touch';
 import {
-  BUILDINGS, BUILD_MENU, PRICES, RATIONS, RATION_LEVELS, TAX_LEVELS,
+  BUILDINGS, BUILD_MENU, PRICES, RATIONS, RATION_LEVELS, TAX_ORDER,
   RESOURCE_LABELS, ALL_RESOURCES, RESOURCE_BAR, FOOD_RESOURCES, goodName,
   SOLDIER_TYPES, SOLDIER_ORDER, SPEED_LEVELS, SPRITE_STANDIN, storeSquare,
   TURNABLE,
@@ -1388,10 +1388,10 @@ export class Hud {
 
     this.el('div', this.controls, 'lbl').textContent = tr('hud.taxes');
     const ts = this.el('div', this.controls, 'seg');
-    TAX_LEVELS.forEach((_tax, i) => {
+    TAX_ORDER.forEach(i => {
       const b = document.createElement('button');
       b.dataset.tax = String(i);
-      b.textContent = tr((['tax.short.none','tax.short.low','tax.short.fair','tax.short.high'] as const)[i]);
+      b.textContent = tr((['tax.short.none','tax.short.low','tax.short.fair','tax.short.high','tax.short.bribe'] as const)[i]);
       b.onclick = () => { this.state.taxLevel = i; };
       ts.appendChild(b);
     });

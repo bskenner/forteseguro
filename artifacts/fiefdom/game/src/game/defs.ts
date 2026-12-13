@@ -1354,7 +1354,7 @@ export const PRICES: Partial<Record<Resource, [number, number]>> = {
 
 // --- population and popularity --------------------------------------------
 
-export const RATION_LEVELS = ['none', 'half', 'normal', 'extra'] as const;
+export const RATION_LEVELS = ['none', 'half', 'normal', 'extra', 'double'] as const;
 export type RationLevel = typeof RATION_LEVELS[number];
 
 /** Food eaten per peasant per minute, and what it does to popularity. */
@@ -1371,6 +1371,9 @@ export const RATIONS: Record<RationLevel, { rate: number; popularity: number; la
   half:   { rate: 0.25, popularity: -12, label: 'Half rations' },
   normal: { rate: 0.5,  popularity: 2,   label: 'Normal rations' },
   extra:  { rate: 0.75, popularity: 10,  label: 'Extra rations' },
+  // Replit integration: Stronghold's top step -- twice the food, and the
+  // biggest popularity a granary can buy.
+  double: { rate: 1.0,  popularity: 16,  label: 'Double rations' },
 };
 
 /** Tax settings: gold per peasant per minute, and popularity per minute. */
@@ -1379,7 +1382,15 @@ export const TAX_LEVELS = [
   { label: 'Low taxes',  gold: 0.30, popularity: -6 },
   { label: 'Fair taxes', gold: 0.60, popularity: -14 },
   { label: 'High taxes', gold: 1.00, popularity: -28 },
+  // Replit integration: Stronghold's bribe -- the lord PAYS each peasant, for
+  // goodwill. Appended rather than put first so saved tax levels keep their
+  // meaning; TAX_ORDER is the order the buttons are shown in. Pays nothing,
+  // and earns nothing, once the treasury is empty.
+  { label: 'Bribes', gold: -0.30, popularity: 12 },
 ] as const;
+
+/** Tax levels as the panel shows them: the bribe first, as in Stronghold. */
+export const TAX_ORDER = [4, 0, 1, 2, 3] as const;
 
 /**
  * Game speed. The multiplier scales the simulation's dt and nothing else.

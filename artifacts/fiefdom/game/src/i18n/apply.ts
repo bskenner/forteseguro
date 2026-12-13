@@ -59,11 +59,13 @@ export function applyLocaleToData(): void {
   (TAX_LEVELS as unknown as { label: string }[])[1].label = t('tax.low');
   (TAX_LEVELS as unknown as { label: string }[])[2].label = t('tax.fair');
   (TAX_LEVELS as unknown as { label: string }[])[3].label = t('tax.high');
+  (TAX_LEVELS as unknown as { label: string }[])[4].label = t('tax.bribe');
 
   RATIONS.none.label = t('rations.none');
   RATIONS.half.label = t('rations.half');
   RATIONS.normal.label = t('rations.normal');
   RATIONS.extra.label = t('rations.extra');
+  RATIONS.double.label = t('rations.double');
 
   DIFFICULTY.easy.label = t('ai.diff.easy');
   DIFFICULTY.normal.label = t('ai.diff.normal');

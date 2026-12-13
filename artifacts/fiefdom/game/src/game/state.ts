@@ -460,7 +460,8 @@ export class GameState {
     // copy of the arithmetic that could drift from this one.
     const out: PopFactor[] = [
       { label: ration.label, value: ration.popularity, cat: 'rations' },
-      { label: tax.label, value: tax.popularity, cat: 'taxes' },
+      // An empty treasury pays no bribe, and buys no goodwill.
+      { label: tax.label, value: tax.gold < 0 && this.gold <= 0 ? 0 : tax.popularity, cat: 'taxes' },
     ];
 
     const variety = FOOD_VARIETY_BONUS[Math.min(FOOD_VARIETY_BONUS.length - 1, this.foodVariety)];
@@ -753,7 +754,13 @@ export class GameState {
     }
 
     // --- taxes ---
-    if (tax.gold > 0 && this.population > 0) {
+    if (tax.gold < 0 && this.population > 0) {
+      // A bribe: paid out of the treasury while there is anything in it.
+      this.goldDebt += (this.population * -tax.gold * dt) / 60;
+      const whole = Math.min(Math.floor(this.goldDebt), this.gold);
+      if (whole > 0) { this.gold -= whole; this.goldDebt -= whole; }
+      if (this.gold <= 0) this.goldDebt = 0;
+    } else if (tax.gold > 0 && this.population > 0) {
       // A gallows frightens people into paying more -- the other half of the
       // popularity it costs. No fear building, and the multiplier is 1.
       const fearMult = this.fearEffect?.taxMultiplier ?? 1;

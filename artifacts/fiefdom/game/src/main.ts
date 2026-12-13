@@ -80,6 +80,7 @@ import {
   REPAIR_RADIUS, REPAIR_PER_SECOND, UNDERMINE_RADIUS, UNDERMINE_PER_SECOND,
   SPEED_LEVELS, RESOURCE_LABELS, productionOf, goodName, HAUL_RANGE,
   type Resource, type Store, type BuildingDef,
+  RATIONS, TAX_LEVELS,
 } from './game/defs';
 
 /** The shared palette, aliased: the minimap is one of three users of it. */
@@ -4340,7 +4341,7 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       else if (action === 'deselect') army.clearSelection();
       else openPause();
     }
-    if (k === 'g') {
+    if (k === 'g' && !e.shiftKey) {
       const n = toggleDrawbridges();
       if (!n) state.notify(tr('notice.noDrawbridges'), 'warn');
       else {
@@ -4415,7 +4416,10 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
       // answer to "it stutters on a big map" is which line of this is fat.
       if (profileOverlay.toggle()) state.notify(tr('notice.frameTiming'));
     }
-    if (k === 'g') {
+    // Replit integration: Shift-G, not G. G is the drawbridge key (above),
+    // and every press of it used to paint the debug walkability overlay
+    // over the whole map as well.
+    if (k === 'g' && e.shiftKey) {
       // Debug view: paint every tile a unit is forbidden to walk on.
       // If a figure is ever standing on red, movement is at fault; if it is
       // only ever on clear ground, what looks like walking through a building
@@ -6154,8 +6158,11 @@ async function main(chosen: MapDef, restore: SaveGame | null = null,
     // one; the save counted them back in at the fire.
     town.jobs.length = 0;
     state.popularity = sv.popularity;
-    state.rations = sv.rations as typeof state.rations;
-    state.taxLevel = sv.taxLevel;
+    // Replit integration: a save from a newer or tampered build can name a
+    // ration or tax level this one lacks; an unknown one used to crash the
+    // first tick (RATIONS[x].rate of undefined).
+    state.rations = (sv.rations in RATIONS ? sv.rations : 'normal') as typeof state.rations;
+    state.taxLevel = Number.isInteger(sv.taxLevel) && TAX_LEVELS[sv.taxLevel] ? sv.taxLevel : 0;
     Object.assign(state.trade, sv.trade);
     state.elapsed = sv.elapsed;
     // The season, if the save knew of seasons. An older save starts from
